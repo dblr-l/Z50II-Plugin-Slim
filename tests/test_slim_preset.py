@@ -5,7 +5,7 @@ The single-preset tests build `shutter_sound` / `ai_models` / `battery_pct`,
 and the full-feature tests build `combo`; none of them execute the exact
 `slim` artifact.  `slim` is the only preset where `battery_pct` links against
 two absent display hooks (weak undefined symbols -> zero GOT slots) and where
-six features share the 204-byte TEXT_INIT block 0xC0..0xC3 at once.
+seven features share the 204-byte TEXT_INIT block 0xC0..0xC3 at once.
 
 What is verified here:
   * `slim` build shape: feature list, pure-RO sections, hook count, menu ids,
@@ -16,11 +16,11 @@ What is verified here:
   * Unicorn run of the exact slim payload: `z502_battery_pct_draw` formats
     and draws with both weak targets resolving to 0 (page 0 stays unmapped)
     and leaves 0xC0..0xC3 untouched.
-  * Six-module coexistence on the real slim dispatcher: one boot_clear and
-    one periodic tick drive gate, shutter_sound, raw_precapture and ai_models
+  * Seven-module coexistence on the real slim dispatcher: one boot_clear and
+    one periodic tick drive gate, shutter_sound, force_es, high_speed_raw and ai_models
     together; defaults hold (Stock / RAW OFF / Stock-only AI menu), shutter
     Z8 A apply/restore works, persist Word1 bit fields of shutter and
-    raw_precapture do not clobber each other, and a battery draw while the
+    high_speed_raw do not clobber each other, and a battery draw while the
     shutter PCM is live leaves the shared state block byte-identical.
 """
 from __future__ import annotations
@@ -56,11 +56,11 @@ IPU_GLOBALS_BASE = 0x0A02F98000
 AI_BLOCK_BYTES = 204
 
 EXPECTED_FEATURES = [
-    "gate", "fwver", "shutter_sound", "raw_precapture", "battery_pct", "ai_models",
+    "gate", "fwver", "shutter_sound", "force_es", "high_speed_raw", "battery_pct", "ai_models",
 ]
 EXPECTED_MENUS = [
-    "shutter_sound", "shutter_sd_more", "shutter_volume",
-    "raw_precapture", "raw_precap_burst",
+    "shutter_sound", "shutter_sd_more", "shutter_volume", "force_es",
+    "high_speed_raw", "high_speed_raw_burst",
     "battery_pct",
     "ai_bird", "ai_other",
 ]
@@ -68,7 +68,7 @@ WEAK_SYMS = {"z502_lens_hud_refresh", "z502_frame_guides_draw"}
 PCM_OFFSET = 0x2700
 PCM_BYTES = 14400
 CRC_Z8A = 0xF4544546
-PRECAP_RAW_BITS = (0x1 << 11) | (0x1 << 12)
+HIGH_SPEED_RAW_BITS = (0x1 << 11) | (0x1 << 12)
 
 
 def _parse_elf(data: bytes):
@@ -255,17 +255,17 @@ def main() -> int:
     assert sl[6] == (tss.STOCK_SLOT7_PTR, tss.STOCK_SLOT7_LEN), sl[6]
     assert all(sl[i] == (0, 0) for i in range(8) if i != 6), sl
     assert (env["r32"](tss.EN_VA), env["r32"](tss.TYPE_VA), env["r32"](tss.VOL_VA)) == (0, 2, 0)
-    assert call(syms["z502_raw_precap_menu_get"]) == 0, "RAW precapture default must be OFF"
+    assert call(syms["z502_high_speed_raw_menu_get"]) == 0, "high-speed RAW default must be OFF"
     call(syms["z502_ai_bird_menu_open"])
     assert call(syms["z502_ai_bird_menu_count"]) == 1
     call(syms["z502_ai_other_menu_open"])
     assert call(syms["z502_ai_other_menu_count"]) == 1
     print(
-        "PASS coexist-boot: 204 B wiped, one slim tick drives gate + shutter + raw_precap + ai_models, "
+        "PASS coexist-boot: 204 B wiped, one slim tick drives gate + shutter + high_speed_raw + ai_models, "
         "defaults Stock / RAW OFF / Stock-only AI menu"
     )
 
-    # Shutter Z8 A apply while raw_precap state is already live
+    # Shutter Z8 A apply while high_speed_raw state is already live
     env["menu_pick"](1)
     assert env["vol_get"]() == 1  # default Level 2
     env["vol_pick"](2)  # Level 3 = unity gain, bit-exact PCM
@@ -286,20 +286,20 @@ def main() -> int:
     assert bytes(uc.mem_read(tss.STATE_VA, AI_BLOCK_BYTES)) == block, "battery draw touched 0xC0..0xC3"
     print("PASS coexist-draw: shutter Z8 A live (slots/CRC/controls) and battery draw leaves 204 B intact")
 
-    # Persist Word1 payload lives in bits 8..23; raw_precap toggle touches only bits 11..12
+    # Persist Word1 payload lives in bits 8..23; high_speed_raw toggle touches only bits 11..12
     def w1_payload(word: int) -> int:
         return (word >> 8) & 0xFFFF
 
     w1_before = w1_payload(env["r32"](tss.WORD1_VA))
-    call(syms["z502_raw_precap_menu_pick"], 1)
-    assert call(syms["z502_raw_precap_menu_get"]) == 1
+    call(syms["z502_high_speed_raw_menu_pick"], 1)
+    assert call(syms["z502_high_speed_raw_menu_get"]) == 1
     w1_after = w1_payload(env["r32"](tss.WORD1_VA))
-    assert (w1_after & ~PRECAP_RAW_BITS) == (w1_before & ~PRECAP_RAW_BITS), (
+    assert (w1_after & ~HIGH_SPEED_RAW_BITS) == (w1_before & ~HIGH_SPEED_RAW_BITS), (
         hex(w1_before), hex(w1_after))
-    assert (w1_after & PRECAP_RAW_BITS) == PRECAP_RAW_BITS, hex(w1_after)
+    assert (w1_after & HIGH_SPEED_RAW_BITS) == HIGH_SPEED_RAW_BITS, hex(w1_after)
     env["tick"](1)
     assert env["anchor"]()["applied"] == 1 and env["anchor"]()["mode"] == 1
-    assert call(syms["z502_raw_precap_menu_get"]) == 1
+    assert call(syms["z502_high_speed_raw_menu_get"]) == 1
 
     env["menu_pick"](0)
     env["tick"](1)
@@ -310,8 +310,8 @@ def main() -> int:
     assert all(sl[i] == (0, 0) for i in range(8) if i != 6), sl
     assert (env["r32"](tss.EN_VA), env["r32"](tss.TYPE_VA), env["r32"](tss.VOL_VA)) == (0, 2, 0)
     w1_restore = w1_payload(env["r32"](tss.WORD1_VA))
-    assert (w1_restore & PRECAP_RAW_BITS) == PRECAP_RAW_BITS, hex(w1_restore)
-    assert call(syms["z502_raw_precap_menu_get"]) == 1
+    assert (w1_restore & HIGH_SPEED_RAW_BITS) == HIGH_SPEED_RAW_BITS, hex(w1_restore)
+    assert call(syms["z502_high_speed_raw_menu_get"]) == 1
     print("PASS coexist-persist: Word1 payload bits 11..12 never clobbered, shutter restore keeps RAW ON")
 
     return 0

@@ -54,10 +54,12 @@ enum {
  *   bits 18..21  other_avail : SD presence bitmask for Animal/Airplane/People/Vehicle
  *   bits 22..25  last error  (Z502_AI_ERR_*)
  *   bits 26..27  busy retry counter (0..3)
- *   bits 28..31  magic 0xA
+ *   bit  28      fresh_boot  : automatic post-boot sync may trust stock pool contents
+ *   bits 29..31  magic top bits (0xA pattern, shared with legacy state word)
  */
 #define Z502_AI_ST_MAGIC        0xA0000000u
-#define Z502_AI_ST_MAGIC_MASK   0xF0000000u
+#define Z502_AI_ST_MAGIC_MASK   0xE0000000u
+#define Z502_AI_ST_FRESH_BIT    0x10000000u
 #define Z502_AI_ST_SYNC_SHIFT   0u
 #define Z502_AI_ST_LIVE_SHIFT   5u
 #define Z502_AI_ST_BAVAIL_SHIFT 10u
@@ -85,12 +87,15 @@ _Static_assert(Z502_AI_ST_ERR_SHIFT + 4u == Z502_AI_ST_RETRY_SHIFT, "AI state la
 _Static_assert(Z502_AI_ST_RETRY_SHIFT + 2u == 28u, "AI state layout: magic");
 _Static_assert((Z502_AI_ST_MAGIC & Z502_AI_ST_MAGIC_MASK) == Z502_AI_ST_MAGIC,
                "AI state layout: magic value");
+_Static_assert((Z502_AI_ST_MAGIC_MASK & Z502_AI_ST_FRESH_BIT) == 0u,
+               "AI state layout: fresh bit outside magic mask");
 _Static_assert(Z502_AI_MAX_BUSY_RETRY <= Z502_AI_ST_RETRY_MASK,
                "AI busy retry must fit in state bits");
 _Static_assert(Z502_AI_BIRD_KNOWN_COUNT + 1u <= Z502_AI_BIRD_OPTIONS_MAX,
                "Bird menu registry must fit option cap");
 
-#define Z502_AI_IO_BUF_BYTES    8192u
+#define Z502_AI_BOOT_GRACE_TICKS 15u   /* 10 Hz ticks (1.5 s) off the boot/wake display path */
+#define Z502_AI_IO_BUF_BYTES    32768u
 #define Z502_AI_LOCK_RETRIES    20u
 #define Z502_AI_LOCK_WAIT_MS    10u
 

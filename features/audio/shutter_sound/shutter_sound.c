@@ -6,7 +6,7 @@
  *   1. "Shutter Sound": Stock / Z8 A / Leica M + up to 5 named SD WAVs
  *   2. "SD Sounds 6-14" (auto-hidden when <=5 WAVs on card): up to 9 MORE named SD WAVs (total 14!)
  *   3. "Electronic shutter volume": independent Level 1..3 persisted in 0x0F0B
- *   4. Instant 1-shot audio preview via verified SOUND_PLAY_API(6, NULL) on menu selection
+ *   4. Instant 1-shot audio preview via shutter PCM API 0x40E2C590(6, 1, NULL) on menu selection
  *   5. Zero-lag architecture: SD scan/read runs ONCE on UI thread; 10 Hz CaptureService
  *      performs zero ongoing SD polling in steady state.
  */
@@ -28,7 +28,7 @@ typedef int (*z502_file_close_fn)(int fd);
 typedef unsigned int (*z502_dir_open_fn)(const char *path, int *fd);
 typedef unsigned int (*z502_dir_next_fn)(int fd, void *entry);
 typedef unsigned int (*z502_dir_close_fn)(int fd);
-typedef unsigned int (*z502_sound_play_fn)(unsigned int sound_id, void *callback);
+typedef unsigned int (*z502_sound_play_fn)(unsigned int sound_id, unsigned int flags, void *callback);
 
 #define SH_FILE_OPEN    ((z502_file_open_fn)(unsigned long)FW_FN_FILE_OPEN)
 #define SH_FILE_READ    ((z502_file_read_fn)(unsigned long)FW_FN_FILE_READ)
@@ -36,7 +36,7 @@ typedef unsigned int (*z502_sound_play_fn)(unsigned int sound_id, void *callback
 #define SH_DIR_OPEN     ((z502_dir_open_fn)(unsigned long)FW_FN_DIR_OPEN)
 #define SH_DIR_NEXT     ((z502_dir_next_fn)(unsigned long)FW_FN_DIR_NEXT)
 #define SH_DIR_CLOSE    ((z502_dir_close_fn)(unsigned long)FW_FN_DIR_CLOSE)
-#define SH_SOUND_PLAY   ((z502_sound_play_fn)(unsigned long)FW_FN_SOUND_PLAY_API)
+#define SH_SOUND_PLAY   ((z502_sound_play_fn)(unsigned long)FW_FN_SHUTTER_PCM_PLAY)
 #define SH_FILE_MODE_RO 0x20u
 
 #define SH_DIR_ENTRY_BYTES 0x220u
@@ -825,9 +825,11 @@ static void shutter_sync_fw_controls(volatile const z502_shutter_anchor_t *a,
     }
 
     /* 机械/电子前帘靠物理快门发声；菜单试听仍允许出声。
-     * 单张/自拍由释放模式类别排除；连拍类别下 C15/C30 以 HSFC 为准。 */
+     * 单张/自拍由释放模式类别排除；连拍类别下 C15/C30 以 HSFC 为准；
+     * 强制电子快门开启（Word4 标志或原厂 d6 电子模式寄存器为 2）时允许电子音。 */
     if (preview == 0u && ram->preview_hold_ticks == 0u &&
         shutter_want_electronic_click(ram) == 0u &&
+        *(volatile const unsigned int *)(unsigned long)FW_PROP_ES_MODE_VA != 2u &&
         z502_persist_get_field_w4(Z502_PERSIST_W4_FORCE_ES_SHIFT,
                                   Z502_PERSIST_W4_FORCE_ES_MASK, 0u) == 0u) {
         *p_en = ram->saved_ctrl.shutter_en;
@@ -960,7 +962,8 @@ static void shutter_maybe_play_preview(volatile z502_shutter_anchor_t *a,
     ram->preview_hold_ticks = Z502_SHUTTER_PREVIEW_HOLD_TICKS;
     shutter_dmb();
     shutter_sync_fw_controls(a, ram, 1u);
-    (void)SH_SOUND_PLAY(SH_PREVIEW_SOUND_ID, (void *)0);
+    /* 走原厂电子快门 PCM 槽播放接口 0x40E2C590(6, 1, NULL)：w1=1 为单次播放，w1=0 会循环 */
+    (void)SH_SOUND_PLAY(SH_PREVIEW_SOUND_ID, 1u, (void *)0);
     ram->ext.preview_plays += 1u;
 }
 

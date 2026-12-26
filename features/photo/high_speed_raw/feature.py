@@ -1,4 +1,4 @@
-"""C15/C30 14-bit TicoRAW HE Pre-Release Capture feature with native Photo Menu toggle."""
+"""C15/C30 14-bit TicoRAW HE High-Speed RAW Capture feature with native Photo Menu toggle."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -11,20 +11,20 @@ from z502patch.menu_gen import MenuItemSpec
 _DIR = Path(__file__).resolve().parent
 
 
-class RawPrecaptureFeature(Feature):
-    name = "raw_precapture"
+class HighSpeedRawFeature(Feature):
+    name = "high_speed_raw"
     domain = "photo"
     description = (
-        "C15/C30 14-bit TicoRAW HE Pre-Release Capture (NEF + full previews + ACR tags) "
+        "C15/C30 14-bit TicoRAW HE High-Speed RAW Capture (NEF + full previews + ACR tags) "
         "with native Photo Shooting Menu (0x01A -> 0x0BC) toggle"
     )
     requires = ("gate",)
     c_sources = (
-        _DIR / "raw_precapture.c",
-        _DIR / "raw_precapture_tramp.S",
+        _DIR / "high_speed_raw.c",
+        _DIR / "high_speed_raw_tramp.S",
     )
-    tick_fn = "z502_raw_precap_tick"
-    ram_bytes = FW_DATA.RAW_PRECAP_STATE_SIZE  # 24 B in spare slot 0xC3 (0x0A0340BFD8)
+    tick_fn = "z502_high_speed_raw_tick"
+    ram_bytes = FW_DATA.HIGH_SPEED_RAW_STATE_SIZE  # 24 B in spare slot 0xC3 (0x0A0340BFD8)
 
     def hooks(self) -> list[HookSpec]:
         specs: list[HookSpec] = []
@@ -33,7 +33,7 @@ class RawPrecaptureFeature(Feature):
                 HookSpec(
                     target_va=site,
                     orig_callee=callee,
-                    fn="z502_raw_precap_mark_wrap",
+                    fn="z502_high_speed_raw_mark_wrap",
                     kind="direct_bl",
                     purpose=f"A2 mark site {idx}: admit C15/C30 RAW frame",
                 )
@@ -43,7 +43,7 @@ class RawPrecaptureFeature(Feature):
             HookSpec(
                 target_va=keep_site,
                 orig_callee=keep_callee,
-                fn="z502_raw_precap_keep_wrap",
+                fn="z502_high_speed_raw_keep_wrap",
                 kind="direct_bl",
                 purpose="A2 keep: stash Pool 0x3E raw frame E on caller stack",
             )
@@ -53,7 +53,7 @@ class RawPrecaptureFeature(Feature):
             HookSpec(
                 target_va=rest_site,
                 orig_callee=rest_callee,
-                fn="z502_raw_precap_restore_wrap",
+                fn="z502_high_speed_raw_restore_wrap",
                 kind="direct_bl",
                 purpose="A2 restore: restore stashed E to [R+0x540] before stock timer",
             )
@@ -63,7 +63,7 @@ class RawPrecaptureFeature(Feature):
                 HookSpec(
                     target_va=site,
                     orig_callee=callee,
-                    fn="z502_raw_precap_fill_wrap",
+                    fn="z502_high_speed_raw_fill_wrap",
                     kind="direct_bl",
                     purpose=f"A2 fill site {idx}: populate HE TicoRAW descriptor, 3 previews, ACR tags",
                 )
@@ -73,7 +73,7 @@ class RawPrecaptureFeature(Feature):
                 HookSpec(
                     target_va=site,
                     orig_callee=callee,
-                    fn="z502_raw_precap_pre_count_wrap",
+                    fn="z502_high_speed_raw_pre_count_wrap",
                     kind="direct_bl",
                     purpose=f"V1.2 pre_count site {idx}: optional C15/C30 extended pre-release burst length",
                 )
@@ -83,22 +83,22 @@ class RawPrecaptureFeature(Feature):
     def menu_items(self) -> list[MenuItemSpec]:
         return [
             MenuItemSpec(
-                id="raw_precapture",
-                title="C15/C30 RAW Recording",
-                title_zh="C15/C30 RAW录制",
+                id="high_speed_raw",
+                title="(C15/C30)RAW Saving",
+                title_zh="(C15/C30)RAW存储",
                 options=("Off", "On"),
                 options_zh=("关闭", "开启"),
                 short_options=("Off", "On"),
                 short_options_zh=("关闭", "开启"),
-                get_fn="z502_raw_precap_menu_get",
-                pick_fn="z502_raw_precap_menu_pick",
+                get_fn="z502_high_speed_raw_menu_get",
+                pick_fn="z502_high_speed_raw_menu_pick",
                 after_stock_row=13,  # directly beneath RAW recording in Photo Shooting Menu (0x01A)
                 kind="toggle",
                 category="photo",
                 target="photo",
             ),
             MenuItemSpec(
-                id="raw_precap_burst",
+                id="high_speed_raw_burst",
                 title="Pre-release duration",
                 title_zh="预拍摄时长扩展",
                 options=(
@@ -113,8 +113,8 @@ class RawPrecaptureFeature(Feature):
                 ),
                 short_options=("Normal", "2 s", "3 s"),
                 short_options_zh=("标准", "2秒", "3秒"),
-                get_fn="z502_raw_precap_burst_menu_get",
-                pick_fn="z502_raw_precap_burst_menu_pick",
+                get_fn="z502_high_speed_raw_burst_menu_get",
+                pick_fn="z502_high_speed_raw_burst_menu_pick",
                 after_stock_row=13,  # directly beneath Pre-Release RAW
                 kind="choice",
                 category="photo",

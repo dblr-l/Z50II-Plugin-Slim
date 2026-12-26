@@ -61,7 +61,7 @@ class BatteryPctFeature(Feature):
     )
     requires = ("gate",)
     c_sources = (_DIR / "battery_pct.c",)
-    ram_bytes = 28  # stored in TEXT_INIT slot 0x12A (298), outside 0xC0..0xC3
+    ram_bytes = 32  # stored in TEXT_INIT slot 0x12A (298), outside 0xC0..0xC3
 
     def hooks(self) -> list[HookSpec]:
         return [
@@ -82,9 +82,9 @@ class BatteryPctFeature(Feature):
                 title="Battery info display",
                 title_zh="电池信息显示",
                 options=("Charge(%)", "Bars"),
-                options_zh=("电量(%)", "电量条"),
+                options_zh=("电量(%)", "图形"),
                 short_options=("%", "Bars"),
-                short_options_zh=("%", "格"),
+                short_options_zh=("电量%", "图形"),
                 get_fn="z502_battery_pct_menu_get",
                 pick_fn="z502_battery_pct_menu_pick",
                 after_stock_row=40,  # directly beneath Battery info in Setup Menu (0x297)

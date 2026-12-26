@@ -33,8 +33,8 @@
 #define FW_MENU_STATE_VA          0x0A0340BFA8ULL /* 48B z502_menu_state_t in slots 0xC2+0xC3 */
 #define FW_MENU_STATE_SIZE        48u
 
-#define FW_RAW_PRECAP_STATE_VA    0x0A0340BFD8ULL /* 24B z502_raw_precap_state_t in spare slot 0xC3 */
-#define FW_RAW_PRECAP_STATE_SIZE  24u
+#define FW_HIGH_SPEED_RAW_STATE_VA    0x0A0340BFD8ULL /* 24B z502_high_speed_raw_state_t in spare slot 0xC3 */
+#define FW_HIGH_SPEED_RAW_STATE_SIZE  24u
 #define FW_HSFC_MODE_VA           0x0A03CE7A48ULL /* u32 HSFC+ mode (6=C15, 3=C30, 5=C60/4=C120 firmware leftovers) */
 #define FW_DRIVE_CATEGORY_VA      0x0A03CE79FCULL /* u32 release-mode category (0=single, 1=continuous incl. C15/C30, 4=self-timer) */
 #define FW_DRIVE_CATEGORY_CONTINUOUS 1u           /* FW_DRIVE_CATEGORY_VA value for continuous release modes */
@@ -131,6 +131,7 @@
 #define FW_FN_SETTINGS_GET        0x40FE3B40ULL
 #define FW_FN_SETTINGS_SET_BLOB   0x40FE3C1CULL
 #define FW_FN_SOUND_PLAY_API      0x40E2CC14ULL
+#define FW_FN_SHUTTER_PCM_PLAY    0x40E2C590ULL /* uint32_t (sound_id, flags, cb): msg 0x04100030 -> dynamic PCM slot */
 #define FW_FN_SHUTTER_SUBMIT      0x40FA5F04ULL
 #define FW_FN_KEY_SCAN_HANDLER        0x40D29800ULL
 #define FW_FN_KEY_STATE_COMPARE       0x40D29428ULL

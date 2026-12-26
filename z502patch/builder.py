@@ -214,7 +214,7 @@ def build(*, stock: bytes, preset: str = "base", feature_names: list[str] | None
     allocated_menu_items: list[dict] = []
     ext_symbols: dict[str, int] | None = None
 
-    if has_fwver or menu_specs or "raw_precapture" in feat_name_set:
+    if has_fwver or menu_specs or "high_speed_raw" in feat_name_set:
         gen_dir.mkdir(parents=True, exist_ok=True)
         include_dirs.append(gen_dir)
         ext_symbols = {

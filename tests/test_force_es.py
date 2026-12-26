@@ -43,15 +43,15 @@ def _map_force_pages(env: dict) -> None:
 
 
 def test_presets() -> None:
-    assert "force_es" not in PRESETS["slim"]
+    assert "force_es" in PRESETS["slim"]
     assert PRESETS["slim"] == (
-        "gate", "fwver", "shutter_sound", "raw_precapture", "battery_pct", "ai_models",
+        "gate", "fwver", "shutter_sound", "force_es", "high_speed_raw", "battery_pct", "ai_models",
     )
     assert "force_es" in PRESETS["force_es_diag"]
     assert "c60_mode" not in PRESETS["force_es_diag"]
     assert "c60_diag" not in PRESETS
     assert "c60_mode" not in REGISTRY
-    print("PASS presets: slim unchanged; force_es_diag is diagnostic-only; c60 removed")
+    print("PASS presets: slim includes force_es; force_es_diag remains diagnostic alias; c60 removed")
 
 
 def test_force_es_runtime() -> None:
@@ -125,6 +125,38 @@ def test_force_es_runtime() -> None:
     assert env["r32"](EN_VA) == 0
     print("PASS disable: restores saved d6 values; single frame mutes stale HSFC")
 
+    set_w4 = int(manifest["runtime"]["symbols"]["z502_persist_set_field_w4"], 16)
+    call(set_w4, 0, 1, 1)
+    env["w32"](ES_VA, 7)
+    env["w32"](D6_VA, 9)
+    flags = env["r32"](tss.STATE_VA + 0x10)
+    env["w32"](tss.STATE_VA + 0x10, flags | 2)
+    env["tick"](1)
+    assert env["r32"](ES_VA) == 7 and env["r32"](D6_VA) == 9
+    env["w32"](tss.STATE_VA + 0x10, flags)
+    env["tick"](1)
+    assert env["r32"](ES_VA) == 2 and env["r32"](D6_VA) == 0
+    call(pick_va, 0)
+    assert env["r32"](ES_VA) == 0 and env["r32"](D6_VA) == 0
+    print("PASS gate-disabled tick leaves stock d6 pair untouched and resumes on re-enable")
+
+    env["w32"](ES_VA, 3)
+    env["w32"](D6_VA, 3)
+    call(pick_va, 1)
+    assert env["r32"](ES_VA) == 2 and env["r32"](D6_VA) == 0
+    call(pick_va, 0)
+    assert env["r32"](ES_VA) == 0 and env["r32"](D6_VA) == 0
+
+    env["w32"](ES_VA, 1)
+    env["w32"](D6_VA, 2)
+    call(set_w4, 1, 3, 3)
+    call(set_w4, 3, 3, 3)
+    call(set_w4, 5, 1, 1)
+    call(set_w4, 0, 1, 0)
+    env["tick"](1)
+    assert env["r32"](ES_VA) == 0 and env["r32"](D6_VA) == 0
+    print("PASS invalid saved d6 values clamp to zero on save and restore")
+
 
 def test_force_es_diag_build() -> None:
     pkg = builder.firmware_package()
@@ -133,7 +165,7 @@ def test_force_es_diag_build() -> None:
         manifest = builder.build(stock=stock, preset="force_es_diag", out_dir=Path(td), dry_run=False)
         assert manifest["features"] == [
             "gate", "fwver", "shutter_sound", "force_es",
-            "raw_precapture", "battery_pct", "ai_models",
+            "high_speed_raw", "battery_pct", "ai_models",
         ]
         assert "c60_mode" not in manifest["features"]
         ids = [m["id"] for m in manifest["menu_items"]]

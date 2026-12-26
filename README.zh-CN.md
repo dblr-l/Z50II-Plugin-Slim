@@ -15,9 +15,9 @@
 | --- | --- | --- | --- |
 | **原生多域中英双语菜单引擎 + 固件版本状态行**（`fwver` + `menu_kit`） | `设定菜单 -> 固件版本 (0x2EB)` + 照片 (`0x01A`) / 设定 (`0x297`) / 照相机声音 (`0x2D3`) | `0x2EB` 底行显示 `[CF] Z502 C1.03 Menu`；支持按菜单域隔离的原生子页、**随系统语言自动切换简体中文 / 英文**（复用原厂 `0x403FBBC8` UTF-8→UTF-16LE 与原厂中文字体 `face=2`，零外挂字库）与动态隐藏 | **英文菜单已真机验证；简体中文双语模式已通过 Unicorn 仿真** |
 | **自定义电子快门声 Pro**（`shutter_sound`） | `设定菜单 -> 照相机声音 (0x2D3 -> 0x2D5)` | 4 档内置音色（`Stock` / `Leica M` / `Classic DSLR` / `Film SLR`）+ 最多 **14 个 SD 卡实名 `.wav` 文件**（优先扫 `CUSTOM_SOUND` 回退根目录，零卡顿 UI 线程按需扫描，超 5 个自动展开 `SD Sounds 6-14`）、**独立 5 档快门音量（`Level 1–5`）**、**切换即时试听**（静音模式自动抑制）、支持 16-bit PCM 单/双声道及 8–96 kHz 自动整数重采样、断电记忆 | **Z50II C1.03 真机已验证** |
-| **C15 / C30 14-bit RAW 预拍摄 + 预拍时长扩展 (`V1.2`)**（`raw_precapture`） | `照片拍摄菜单 (0x01A -> 0x0BC)`（紧跟 `RAW 录制` 下方） | 两项原生开关：**`Pre-Release RAW`**（`ON (C15/C30 NEF)` 输出 15/30 fps 14-bit TicoRAW HE `.NEF`，含完整机内放大预览与 ACR 原生直开；`OFF` 即时恢复原厂 JPEG）+ **`Pre-Release Burst`**（`Stock 0.3/0.5/1s` / `2x: C15 2s, C30 1.5s` / `Max: C15 3s, C30 2s`，C60/C120 原厂透传），持久化至 `0x0F0B` & `0x0F20` | **A2 V1.1 核心已真机验证；V1.2 扩展时长与合体包已通过 Unicorn 仿真（待实机压测复核）** |
+| **C15 / C30 14-bit RAW 高速存储 + 预拍时长扩展 (`V1.2`)**（`high_speed_raw`） | `照片拍摄菜单 (0x01A -> 0x0BC)`（紧跟 `RAW 录制` 下方） | 两项原生控件：**`(C15/C30)RAW存储`**（`关闭` / `开启`；开启后输出 15/30 fps 14-bit TicoRAW HE `.NEF`，含完整机内放大预览与 ACR 原生直开；关闭即时恢复原厂 JPEG）+ **`预拍摄时长扩展`**（`0.3/0.5/1.0秒` / `C15 2秒 / C30 1.5秒` / `C15 3秒 / C30 2秒`，C60/C120 原厂透传），持久化至 `0x0F0B` & `0x0F20` | **Z50II C1.03 真机验证通过（2026-12-27）** |
 | **拍照自定义真图像区域**（`photo_crop`，*实验性独立预设*） | `照片拍摄菜单 (0x01A -> 0x0BC)`（仅保留在独立 `photo_crop` 预设中；`v1.12.1-c103` 已从默认 `combo` 移除） | 实验性 ISP 裁切（XPan / 2.39:1 / 4:5），因实测体验欠佳已从默认 `combo` 移除，原厂拍照图像区域保持 100% 纯净无干扰。 | **实验性（仅独立预设，已从默认 `combo` 移除）** |
-| **平滑电量百分比 / 电压 HUD**（`battery_pct`） | `设定菜单 (0x297 -> 0x2D5)`（紧跟 `电池信息` 下方） | 拍照/录像 LCD 与 EVF 四模原电池位替换为 EMA + 迟滞平滑 **`Percent (%)`**（`85%`、`100%`）或实时 **`Voltage (V)`**（`7.8V`），保留深浅背景/暖光配色与 `<6.5V` 红字低电告警；安全使用空闲文本槽 `298/299`（与 `0xC0..0xC3` 零冲突） | **上游 v18 核心已真机验证；合体包已通过 Unicorn 全链路仿真（待最终合体真机复核）** |
+| **电池电量 / 图标 HUD**（`battery_pct`） | `设定菜单 (0x297 -> 0x2D5)`（紧跟 `电池信息` 下方） | 拍照/录像 LCD 与 EVF 四模电池信息位替换为 EMA + 迟滞平滑的 **`电量(%)`**（`85%`、`100%`），或白色五格 **`图形`** 图标（右对齐取景界面 `i` 图标、透明底色、低电压红白闪烁）；安全使用空闲文本槽 `298/299`（与 `0xC0..0xC3` 零冲突） | **Z50II C1.03 真机验证通过（2026-12-27）** |
 | **镜头实时焦距 / 对焦距离 HUD**（`lens_hud`） | `设定菜单 (0x297 -> 0x2D5)`（紧跟 `电量显示` 下方） | 双语菜单 **`镜头信息显示`**（`关闭` / `焦距 (mm)` / `对焦距离 (m)` / `焦距 + 距离`），读取 C1.03 实时镜头数据（`0x0A03413BB8`）并通过原生 `view 0x3B` HUD 实时显示（`50mm`、`16.5mm`、`0.35m`、`2.4m`、`INF`），持久化至 `Word3 (0x0F2C)` | **已通过 Unicorn 完整指令级仿真（待实机验收）** |
 | **视频真画幅裁切 + 取景器纯黑遮罩**（`frame_guides`） | `视频录制菜单 (0x105 -> 0x114)`（紧跟 `视频码率` 下方） | 双语菜单 **`视频画幅裁切`**（`关闭` / `9:16 竖屏` / `2.39:1 电影` / `2.35:1 宽屏` / `1:1 正方形` / `4:5 竖幅`），仅在**视频取景**（`view 0x17/0x18`，拍照模式绝不遮挡）绘制纯黑上下/左右遮罩 + 1px 细白内框，**H.265 与 H.264 同步写入 Wave521C 硬件裁剪窗**（`pop+0xD0..0xDC` → 寄存器 `0x134`/`0x138`），并同步写入 `.MOV`/`.MP4` `tkhd` 显示宽高（`x19+0x518/+0x51C`），持久化至 `Word3 (0x0F2C)` | **已通过 Unicorn 完整指令级仿真（待实机验收）** |
 | **机内直查真实快门次数**（`fwver`） | `设定菜单 -> 固件版本 (0x2EB)` | 调用原厂 EXIF `0x00A7` 快门计数器接口（`0x40E9190C(0x4905)`），在固件版本页底行直接显示累计释放次数（`[CF] Z502 C1.03 Menu \| SC:12345`） | **已通过 Unicorn 完整指令级仿真（待实机验收）** |
@@ -96,11 +96,11 @@
    - **`SD Sounds 6-14`**：卡内 ≤ 5 个 WAV 时自动隐藏；超过 5 个时自动出现，可选第 6–14 个 WAV。
    - **`Shutter Volume`**：独立 5 档快门音量（`Level 1` – `Level 5 (Max)`），调节后即时试听。
 
-### 预拍摄 RAW 与电量 HUD 使用说明（`combo` 三合一包）
+### 高速 RAW 存储与电量 HUD 使用说明（`slim` / `combo` 包）
 
-- **Pre-Release RAW**：进入 **`照片拍摄菜单 -> Pre-Release RAW`**（紧跟在 `RAW 录制` 下方），默认 **`ON (C15/C30 NEF)`**。将释放模式切至 **`C15`** 或 **`C30`**（并在自定义菜单 `d3` 开启预拍摄释放），拍摄即输出 14-bit HE `.NEF`（支持机内正常放大与 Adobe Camera Raw 直开）；切至 **`OFF (Stock JPEG)`** 立刻恢复原厂 JPEG。
-- **Battery HUD**：拍照与录像的 LCD / EVF 原电池图标位默认显示平滑百分比（` 85%`、`100%`）。进入 **`设定菜单 -> Battery HUD`**（紧跟在 `电池信息` 下方）可在 **`Percent (%)`** 与 **`Voltage (V)`** 之间一键切换。
-- **断电记忆**：以上全部设置均复用原厂正常关机写入流程（设置槽 `0x0F0B` + CRC-8），正常开关机即可持久保存。
+- **高速 RAW 存储**：进入 **`照片拍摄菜单 -> (C15/C30)RAW存储`**（紧跟在 `RAW 录制` 下方）并设为 **`开启`**。将释放模式切至 **`C15`** 或 **`C30`**（并在自定义菜单 `d3` 开启预拍摄释放），拍摄即输出 14-bit HE `.NEF`（支持机内正常放大与 Adobe Camera Raw 直开）；`预拍摄时长扩展` 可切换至 `C15 2秒 / C30 1.5秒` 或 `C15 3秒 / C30 2秒`；设为 **`关闭`** 立刻恢复原厂 JPEG。
+- **电池 HUD**：拍照与录像的 LCD / EVF 默认显示平滑百分比（`85%`、`100%`）或白色五格图标。进入 **`设定菜单 -> 电池信息显示`**（紧跟在 `电池信息` 下方）可在 **`电量(%)`** 与 **`图形`** 之间切换。
+- **断电记忆**：以上设置（快门声、快门音量、高速 RAW 存储、电池 HUD、AI 模型与强制电子快门）均复用原厂正常关机写入流程（设置槽 `0x0F0B` + CRC-8），正常开关机即可持久保存。
 
 ### EXPEED 7 AI 对焦模型热切换使用说明（`combo` / `ai_models`）
 
@@ -150,21 +150,21 @@ python3 patch.py --list
 # 校验原厂 EG 指纹与挂点前像
 python3 patch.py --check
 
-# 构建三合一合体包（快门声 Pro + 预拍摄 RAW + 电量 HUD）
+# 构建当前 Z50II slim 精简包（快门声 + 强制电子快门 + 高速 RAW 存储 + 电池 HUD + AI 模型）
+python3 patch.py --preset slim --build
+
+# 构建合体包（11 项功能）
 python3 patch.py --preset combo --build
 
-# 单独构建某个预设：shutter_sound | raw_precapture | battery_pct | gate_only
+# 单独构建某个预设：shutter_sound | force_es | high_speed_raw | battery_pct | ai_models | slim | combo | gate_only
 python3 patch.py --preset shutter_sound --build
 
-# 运行全套 8 组离线 + Unicorn 仿真测试
-python3 tests/test_framework.py
-python3 tests/test_menu_catalog.py
-python3 tests/test_menu_kit.py
-python3 tests/test_shutter_sound.py
-python3 tests/test_raw_precapture.py
-python3 tests/test_battery_pct.py
-python3 tests/test_gate_unicorn.py
-python3 tests/test_loader.py
+# 运行全套离线 + Unicorn 仿真测试
+for test_file in tests/test_*.py; do python3 "$test_file" || exit 1; done
+
+# 运行 slim 全量覆盖率审计与发布审计
+python3 tools/coverage_audit.py --work-dir build/coverage_full --json build/coverage_full/coverage.json --report build/coverage_full/coverage_report.md
+python3 tools/release_audit.py --preset slim --publish-dir build/slim
 ```
 
 ---

@@ -15,9 +15,9 @@
 | --- | --- | --- | --- |
 | **Native Multi-Domain Bilingual UI Engine + Firmware Version Badge** (`fwver` + `menu_kit`) | `Setup Menu -> Firmware version (0x2EB)` + native rows across `Photo (0x01A)`, `Setup (0x297)`, `Camera Sounds (0x2D3)` | Renders `[CF] Z502 C1.03 Menu` on `0x2EB`; domain-isolated leaf sub-pages (`0x0BC`, `0x114`, `0x23F`, `0x2D5`), **automatic Simplified Chinese / English switching** via native `UI_TEXT_STORE_UTF8 (0x403FBBC8)` + stock CJK font (`face=2`, zero external font blobs), and `is_visible_fn` auto-hide | **English UI hardware-verified on C1.03; ZH_CN bilingual mode Unicorn-verified** |
 | **Custom Electronic Shutter Sound Pro** (`shutter_sound`) | `Setup Menu -> Camera sounds (0x2D3 -> 0x2D5)` | 4 built-in sounds (`Stock`, `Leica M`, `Classic DSLR`, `Film SLR`) + up to **14 named SD card `.wav` files** (`A:\CUSTOM_SOUND\` or root `A:\`, lag-free UI-thread scan, auto-hiding `SD Sounds 6-14` bank), **independent Shutter Volume (`Level 1–5`)**, **instant 1-shot live preview** (Silent-mode aware), 48 kHz stereo/mono + 8–96 kHz integer resampling, power-cycle persistence | **Hardware-verified on Z50II C1.03** |
-| **C15 / C30 14-bit RAW Pre-Release Capture + Extended Burst (`V1.2`)** (`raw_precapture`) | `Photo Shooting Menu (0x01A -> 0x0BC)` directly under `RAW recording` | Two native controls: **`Pre-Release RAW`** (`ON (C15/C30 NEF)` outputs 15/30 fps 14-bit TicoRAW HE `.NEF` with full playback zoom previews & native ACR support; `OFF` restores stock JPEG immediately) + **`Pre-Release Burst`** (`Stock 0.3/0.5/1s` / `2x: C15 2s, C30 1.5s` / `Max: C15 3s, C30 2s`, C60/C120 untouched). Persisted across `0x0F0B` & `0x0F20`. | **A2 V1.1 core hardware-verified on C1.03; V1.2 extended burst & combo Unicorn-verified (`hardware_verified: false` pending hardware check)** |
+| **C15 / C30 14-bit RAW High-Speed Saving + Extended Burst (`V1.2`)** (`high_speed_raw`) | `Photo Shooting Menu (0x01A -> 0x0BC)` directly under `RAW recording` | Two native controls: **`(C15/C30)RAW Saving`** (`Off` / `On`; `On` outputs 15/30 fps 14-bit TicoRAW HE `.NEF` with full playback zoom previews & native ACR support; `Off` restores stock JPEG immediately) + **`Pre-release duration`** (`0.3/0.5/1.0 s` / `C15 2 s / C30 1.5 s` / `C15 3 s / C30 2 s`, C60/C120 untouched). Persisted across `0x0F0B` & `0x0F20`. | **Hardware-verified on Z50II C1.03 (2026-12-27)** |
 | **Still-Photo Custom True Image Area** (`photo_crop`, *experimental standalone*) | `Photo Shooting Menu (0x01A -> 0x0BC)` (standalone `photo_crop` preset only; removed from `combo` in `v1.12.1-c103`) | Experimental ISP crop override (`XPan 65:24` / `2.39:1` / `4:5`). Removed from `combo` pending further camera research so stock still shooting stays 100% untouched. | **Experimental (standalone preset only; removed from default `combo`)** |
-| **Smooth Battery Percentage & Voltage HUD** (`battery_pct`) | `Setup Menu (0x297 -> 0x2D5)` directly under `Battery info` | Replaces the 5-bar battery icon across all 4 modes (Photo/Video LCD & EVF) with EMA + hysteresis-smoothed **`Percent (%)`** (`85%`, `100%`) or live **`Voltage (V)`** (`7.8V`), with dark/light/warm theme & `<6.5V` red alert. Uses collision-free `TEXT_INIT` slots `298/299` (`0x12A/0x12B`). | **Upstream v18 core hardware-verified on C1.03; integrated combo build Unicorn-verified (`hardware_verified: false` pending final combo check)** |
+| **Battery Charge / Icon HUD** (`battery_pct`) | `Setup Menu (0x297 -> 0x2D5)` directly under `Battery info` | Replaces the stock battery readout across all 4 modes (Photo/Video LCD & EVF) with EMA + hysteresis-smoothed **`Charge(%)`** (`85%`, `100%`) or a white five-block **`Bars`** icon aligned to the on-screen `i` indicator, transparent background and red/white low-voltage flashing. Uses collision-free `TEXT_INIT` slots `298/299` (`0x12A/0x12B`). | **Hardware-verified on Z50II C1.03 (2026-12-27)** |
 | **Live Lens Focal Length & Focus Distance HUD** (`lens_hud`) | `Setup Menu (0x297 -> 0x2D5)` directly under `Battery HUD` | Displays live lens focal length (`50mm`, `16.5mm`) and focus distance (`0.35m`, `2.4m`, `INF`) from C1.03 shooting info RAM (`0x0A03413BB8`) via native `view 0x3B` HUD (`0x40428B74`). Persisted in `Word3 (0x0F2C)` bits `9..10`. | **Unicorn-verified (`hardware_verified: false` pending on-camera check)** |
 | **True Video Aspect Crop + Black Viewfinder Mask** (`frame_guides`) | `Video Recording Menu (0x105 -> 0x114)` directly under `Video Bitrate` | Bilingual **`Video Aspect Crop`** menu (`Off` / `9:16 Vertical` / `2.39:1 Cinema` / `2.35:1 Scope` / `1:1 Square` / `4:5 Portrait`). Draws solid black letterbox/pillarbox mask bars + 1 px inner border strictly in **Video Live View** (`views 0x17/0x18`, never blacking out Photo mode), sets Wave521C hardware bitstream `confWin` (`pop+0xD0..0xDC` → regs `0x134`/`0x138`) for **both H.265 & H.264**, and syncs MP4/MOV Track-1 `tkhd` display width/height (`x19+0x518/+0x51C`). Persisted in `Word3 (0x0F2C)` bits `6..8`. | **Unicorn-verified (`hardware_verified: false` pending on-camera check)** |
 | **On-Camera Real Shutter Count** (`fwver`) | `Setup Menu -> Firmware version (0x2EB)` | Calls Nikon's native EXIF `0x00A7` getter (`0x40E9190C(0x4905)`) to display total shutter releases (`[CF] Z502 C1.03 Menu \| SC:12345`) directly on the Firmware Version page. | **Unicorn-verified (`hardware_verified: false` pending on-camera check)** |
@@ -96,11 +96,11 @@ Every `.zplugin` under `releases/` is a pure differential SAPLUGIN v6 package co
    - **`SD Sounds 6-14`**: automatically hidden when ≤ 5 WAVs are on the card; appears automatically when 6–14 WAVs are present.
    - **`Shutter Volume`**: independent `Level 1` – `Level 5 (Max)` with instant preview.
 
-### Using Pre-Release RAW & Battery HUD (`combo` build)
+### Using High-Speed RAW Saving & Battery HUD (`slim` / `combo` builds)
 
-- **Pre-Release RAW**: Open `Photo Shooting Menu -> Pre-Release RAW` (right below `RAW recording`). Default is **`ON (C15/C30 NEF)`**. Switch release mode to **`C15`** or **`C30`** (with Custom Setting `d3` Pre-release burst enabled) to capture 14-bit HE `.NEF` files. Switch to **`OFF (Stock JPEG)`** anytime for stock JPEG bursts.
-- **Battery HUD**: Smooth percentage (`85%`, `100%`) appears automatically on Photo & Video LCD/EVF. Open `Setup Menu -> Battery HUD` (right below `Battery info`) to switch between **`Percent (%)`** and **`Voltage (V)`**.
-- **Persistence**: All settings (`Shutter Sound`, `Shutter Volume`, `Pre-Release RAW`, `Battery HUD`) are automatically saved when you turn the camera off normally (powered by Nikon's native `0x0F0B` save flow).
+- **High-Speed RAW Saving**: Open `Photo Shooting Menu -> (C15/C30)RAW Saving` (right below `RAW recording`), set to **`On`**. Switch release mode to **`C15`** or **`C30`** (with Custom Setting `d3` Pre-release burst enabled) to capture 14-bit HE `.NEF` files; `Pre-release duration` extends the burst to `C15 2 s / C30 1.5 s` or `C15 3 s / C30 2 s`. Set to **`Off`** anytime to restore stock JPEG bursts.
+- **Battery HUD**: Smooth percentage (`85%`, `100%`) or the white five-block icon appears automatically on Photo & Video LCD/EVF. Open `Setup Menu -> Battery info display` (right below `Battery info`) to switch between **`Charge(%)`** and **`Bars`**.
+- **Persistence**: All settings (`Shutter Sound`, `Shutter Volume`, `(C15/C30)RAW Saving`, `Battery HUD`, AI models, and force electronic shutter) are automatically saved when you turn the camera off normally (powered by Nikon's native `0x0F0B` save flow).
 
 ### Using VIP Face Registration (`combo` / `face_priority`)
 
@@ -143,10 +143,12 @@ z502-patch/
 │   └── z502_fwver.{c,h}          Setup -> Firmware Version (0x2EB) status line
 ├── features/                     Layer 4: Modular declarative features
 │   ├── audio/shutter_sound/      Custom Shutter Sound Pro (4 presets + 14 SD WAVs + Vol + Preview)
-│   ├── photo/raw_precapture/     C15/C30 14-bit TicoRAW HE Pre-Release Capture + Photo Menu toggle
-│   ├── display/battery_pct/      All-profile Smooth Battery %/V HUD + Setup Menu selector
+│   ├── photo/force_es/           Force electronic shutter toggle
+│   ├── photo/high_speed_raw/     C15/C30 14-bit TicoRAW HE High-Speed RAW Saving + Photo Menu toggle
+│   ├── display/battery_pct/      All-profile Battery % / white five-block icon HUD + Setup Menu selector
 │   └── ui/fwver/                 Firmware Version status line
-├── tests/                        8 offline & Unicorn AArch64 emulation test suites
+├── tests/                        21 offline & Unicorn AArch64 emulation test suites
+├── tools/                        Coverage audit, release audit and model/audio utilities
 └── docs/reference/               Hardware verification records & reverse-engineering notes
 ```
 
@@ -172,21 +174,21 @@ python3 patch.py --list
 # Verify stock EG fingerprint and anchor pre-images
 python3 patch.py --check
 
-# Build the 3-in-1 unified combo .zplugin (Shutter Sound Pro + Pre-Release RAW + Battery HUD)
+# Build the unified combo .zplugin (11 features)
 python3 patch.py --preset combo --build
 
-# Or build individual presets: shutter_sound | raw_precapture | battery_pct | gate_only
+# Build the current Z50II slim .zplugin (Shutter Sound + Force ES + High-Speed RAW + Battery HUD + AI Models)
+python3 patch.py --preset slim --build
+
+# Or build individual presets: shutter_sound | force_es | high_speed_raw | battery_pct | ai_models | slim | combo | gate_only
 python3 patch.py --preset shutter_sound --build
 
 # Run the complete offline + Unicorn AArch64 test suite
-python3 tests/test_framework.py
-python3 tests/test_menu_catalog.py
-python3 tests/test_menu_kit.py
-python3 tests/test_shutter_sound.py
-python3 tests/test_raw_precapture.py
-python3 tests/test_battery_pct.py
-python3 tests/test_gate_unicorn.py
-python3 tests/test_loader.py
+for test_file in tests/test_*.py; do python3 "$test_file" || exit 1; done
+
+# Run full coverage and release audits for the slim preset
+python3 tools/coverage_audit.py --work-dir build/coverage_full --json build/coverage_full/coverage.json --report build/coverage_full/coverage_report.md
+python3 tools/release_audit.py --preset slim --publish-dir build/slim
 ```
 
 ---

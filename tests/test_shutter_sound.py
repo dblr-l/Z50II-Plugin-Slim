@@ -41,7 +41,7 @@ FILE_CLOSE_VA = 0x402E2CC0
 DIR_OPEN_VA = 0x402E5F4C
 DIR_NEXT_VA = 0x402E5FFC
 DIR_CLOSE_VA = 0x402E604C
-SOUND_PLAY_VA = 0x40E2CC14
+SOUND_PLAY_VA = 0x40E2C590  # SHUTTER_PCM_PLAY (w0=sound_id, w1=flags, x2=cb)
 UI_LANGUAGE_VA = 0x40336F60
 SLOTS_VA = 0x0A03A20360
 VOL_VA = 0x0A03A20254
@@ -51,6 +51,8 @@ SILENT_VA = 0x0A03E70D08
 HSFC_VA = 0x0A03CE7A48
 CAT_VA = 0x0A03CE79FC  # release-mode category: 0=single, 1=continuous incl. C15/C30, 4=self-timer
 DRIVE_VA = 0x0A03E64E48  # setting 0x06000502 live release-mode group; 3=C15/C30
+ES_MODE_VA = 0x0A03E6506C  # setting 0x0600058B electronic shutter mode (2=electronic)
+WORD4_VA = 0x0A03E6A3D4  # item 0x0F4B persist Word4 (bit0 = force_es)
 WORD1_VA = 0x0A03E6A1C4
 KEYS_VA = 0x0A0334166C
 ANCHOR_VA = 0x0A0340BF60
@@ -86,6 +88,16 @@ def make_dir_entry(name: str, is_dir: bool = False) -> bytes:
     if is_dir:
         buf[0x20E] = 0x10
     return bytes(buf)
+
+
+def _persist_encode_word(payload: int) -> int:
+    p = (payload & 0x1FFF) | 0xA000
+    crc = 0
+    for i in range(2):
+        crc ^= (p >> (i * 8)) & 0xFF
+        for _bit in range(8):
+            crc = (((crc << 1) ^ 0x07) if (crc & 0x80) else (crc << 1)) & 0xFF
+    return (p << 8) | (crc << 24)
 
 
 def _read_cstr(uc, va: int, limit: int = 96) -> str:
@@ -132,7 +144,7 @@ def make_env(candidate: bytes, manifest: dict, *, alloc_returns: list[int] | Non
     for page in sorted({
         STATE_VA & ~0xFFF, SLOTS_VA & ~0xFFF, VOL_VA & ~0xFFF,
         EN_VA & ~0xFFF, TYPE_VA & ~0xFFF, SILENT_VA & ~0xFFF,
-        HSFC_VA & ~0xFFF, CAT_VA & ~0xFFF, DRIVE_VA & ~0xFFF, WORD1_VA & ~0xFFF, KEYS_VA & ~0xFFF,
+        HSFC_VA & ~0xFFF, CAT_VA & ~0xFFF, DRIVE_VA & ~0xFFF, ES_MODE_VA & ~0xFFF, WORD1_VA & ~0xFFF, KEYS_VA & ~0xFFF,
     }):
         uc.mem_map(page, 0x1000)
 
@@ -158,7 +170,7 @@ def make_env(candidate: bytes, manifest: dict, *, alloc_returns: list[int] | Non
     open_dirs: dict[int, tuple[list[tuple[str, bool]], int]] = {}
     open_fds: dict[int, tuple[bytes, int]] = {}
     io_log: list[str] = []
-    previews: list[tuple[int, int]] = []
+    previews: list[tuple[int, int, int]] = []
     next_fd = [10]
 
     def on_code(u, addr, size, _):
@@ -221,7 +233,11 @@ def make_env(candidate: bytes, manifest: dict, *, alloc_returns: list[int] | Non
             open_fds.pop(u.reg_read(R.UC_ARM64_REG_X0) & 0xFFFFFFFF, None)
             u.reg_write(R.UC_ARM64_REG_X0, 0)
         elif addr == SOUND_PLAY_VA:
-            previews.append((u.reg_read(R.UC_ARM64_REG_X0) & 0xFFFFFFFF, u.reg_read(R.UC_ARM64_REG_X1)))
+            previews.append((
+                u.reg_read(R.UC_ARM64_REG_X0) & 0xFFFFFFFF,
+                u.reg_read(R.UC_ARM64_REG_X1) & 0xFFFFFFFF,
+                u.reg_read(R.UC_ARM64_REG_X2),
+            ))
             u.reg_write(R.UC_ARM64_REG_X0, 1)
         elif addr == UI_LANGUAGE_VA:
             u.reg_write(R.UC_ARM64_REG_X0, 1)
@@ -286,6 +302,10 @@ def make_env(candidate: bytes, manifest: dict, *, alloc_returns: list[int] | Non
         "sd2_pick": lambda i: call_fn(syms["z502_shutter_sound_sd2_pick"], i),
         "vol_get": lambda: call_fn(syms["z502_shutter_sound_vol_get"]),
         "vol_pick": lambda i: call_fn(syms["z502_shutter_sound_vol_pick"], i),
+        "menu_get": lambda: call_fn(syms["z502_shutter_sound_menu_get"]),
+        "sd2_open": lambda: call_fn(syms["z502_shutter_sound_sd2_open"]),
+        "sd2_get": lambda: call_fn(syms["z502_shutter_sound_sd2_get"]),
+        "set_mode": lambda m, save: call_fn(syms["z502_shutter_sound_set_mode"], m, save),
     }
 
 
@@ -320,7 +340,7 @@ def main() -> int:
     assert env["vol_get"]() == 1  # default Level 2
     env["vol_pick"](2)  # Level 3 = unity gain, bit-exact PCM
     env["tick"](1)
-    assert env["previews"][-1] == (6, 0), env["previews"]
+    assert env["previews"][-1] == (6, 1, 0), env["previews"]
     anc = env["anchor"]()
     assert anc["ram_va"] == 0x0A17180040 and (anc["ram_va"] & 63) == 0, hex(anc["ram_va"])
     assert len(env["alloc_calls"]) == 1 and env["alloc_calls"][0][1] == 0
@@ -394,6 +414,29 @@ def main() -> int:
     env["tick"](2)
     assert (env["r32"](EN_VA), env["r32"](TYPE_VA), env["r32"](VOL_VA)) == (1, 0, 3)
     print("PASS 2b: C15/C30 electronic click gated by release category; single/self-timer stale HSFC muted")
+
+    # Stock d6 electronic shutter mode and persistent force_es each bypass the C15/C30-only gate
+    env["w32"](CAT_VA, 0)
+    env["w32"](HSFC_VA, 0)
+    env["w32"](ES_MODE_VA, 2)
+    env["w32"](WORD4_VA, 0)
+    env["tick"](2)
+    assert (env["r32"](EN_VA), env["r32"](TYPE_VA), env["r32"](VOL_VA)) == (1, 0, 3)
+    env["w32"](ES_MODE_VA, 1)
+    env["tick"](2)
+    assert (env["r32"](EN_VA), env["r32"](TYPE_VA), env["r32"](VOL_VA)) == (0, 2, 0)
+    env["w32"](ES_MODE_VA, 0)
+    env["w32"](WORD4_VA, _persist_encode_word(0x0001))
+    env["tick"](2)
+    assert (env["r32"](EN_VA), env["r32"](TYPE_VA), env["r32"](VOL_VA)) == (1, 0, 3)
+    env["w32"](WORD4_VA, 0)
+    env["tick"](2)
+    assert (env["r32"](EN_VA), env["r32"](TYPE_VA), env["r32"](VOL_VA)) == (0, 2, 0)
+    env["w32"](CAT_VA, 1)
+    env["w32"](HSFC_VA, 6)
+    env["tick"](2)
+    assert (env["r32"](EN_VA), env["r32"](TYPE_VA), env["r32"](VOL_VA)) == (1, 0, 3)
+    print("PASS: ES_MODE==2 and persistent FORCE_ES allow single-frame electronic click; off restores mechanical")
 
     # 3. Late Audio Manager overwrite of slot 6 -> auto re-applied within 5 ticks
     env["uc"].mem_write(SLOTS_VA + 0x60, struct.pack("<QII", STOCK_SLOT7_PTR, STOCK_SLOT7_LEN, 0))
@@ -582,7 +625,7 @@ def main() -> int:
     assert env_vol["vol_get"]() == 2 and env_vol["r32"](VOL_VA) == 3
     pcm_l3 = bytes(env_vol["uc"].mem_read(pcm_va_vol, 64))
     assert pcm_l2 != pcm_l3, "Level 3 must scale PCM above Level 2"
-    assert len(env_vol["previews"]) == nprev + 1 and env_vol["previews"][-1] == (6, 0)
+    assert len(env_vol["previews"]) == nprev + 1 and env_vol["previews"][-1] == (6, 1, 0)
     # Silent mode ON suppresses preview play
     env_vol["w32"](SILENT_VA, 1)
     env_vol["vol_pick"](0)  # Level 1
@@ -615,7 +658,7 @@ def main() -> int:
     env_14["tick"](1)
     assert env_14["anchor"]()["mode"] == 16 and env_14["anchor"]()["applied"] == 16
     assert env_14["menu_short"](0) == "Snd14" and env_14["sd2_short"](8) == "Snd14"
-    assert env_14["previews"] == [(6, 0)]
+    assert env_14["previews"] == [(6, 1, 0)]
     # Warm-boot preserves 5-bit mode 16 (Snd14) & stock low byte 0x09!
     saved_w1_14 = env_14["r32"](WORD1_VA)
     assert (saved_w1_14 & 0xFF) == 0x09
@@ -624,6 +667,23 @@ def main() -> int:
     env_14["tick"](11)
     assert env_14["anchor"]()["mode"] == 16 and env_14["anchor"]()["applied"] == 16
     print("PASS 12: 14 named SD WAVs (Snd01..Snd14) + auto-visible bank2 + 5-bit mode 16 warm-boot persist")
+
+    assert env_14["menu_get"]() == 0 and env_14["sd2_get"]() == 8
+    env_14["sd2_pick"](20)
+    assert env_14["anchor"]()["mode"] == 16
+    env_14["sd2_open"]()
+    assert env_14["menu_count"]() == 8 and env_14["sd2_count"]() == 9
+    env_14["set_mode"](16, 0)
+    assert env_14["anchor"]()["mode"] == 16 and env_14["anchor"]()["applied"] == 16
+    env_14["menu_pick"](99)
+    assert env_14["anchor"]()["mode"] == 0 and env_14["menu_get"]() == 0
+    env_14["set_mode"](99, 1)
+    assert env_14["anchor"]()["mode"] == 0
+    env_14["vol_pick"](99)
+    assert env_14["vol_get"]() == 1
+    env["menu_open"]()
+    assert env["sd2_vis"]() == 0 and env["sd2_count"]() == 1 and env["sd2_get"]() == 0
+    print("PASS bank2 cursor fallback, out-of-range menu/SD2/mode/volume clamps, direct set_mode and empty-catalog paths OK")
 
     print("SHUTTER SOUND UNICORN OK")
     return 0

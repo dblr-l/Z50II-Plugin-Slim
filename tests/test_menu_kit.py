@@ -140,7 +140,7 @@ def run_tests() -> None:
 
     stub_addrs = [
         FW_FUNCS.HEAP_ALLOC,
-        FW_FUNCS.SOUND_PLAY_API,
+        FW_FUNCS.SHUTTER_PCM_PLAY,
         FW_FUNCS.FILE_OPEN,
         FW_FUNCS.FILE_READ,
         FW_FUNCS.FILE_CLOSE,
@@ -237,10 +237,11 @@ def run_tests() -> None:
             ptr = state["heap_next"]
             state["heap_next"] += ((sz + 0xFF) & ~0xFF)
             u.reg_write(R.UC_ARM64_REG_X0, ptr)
-        elif addr == FW_FUNCS.SOUND_PLAY_API:
+        elif addr == FW_FUNCS.SHUTTER_PCM_PLAY:
             sid = u.reg_read(R.UC_ARM64_REG_X0) & 0xFFFFFFFF
-            cb = u.reg_read(R.UC_ARM64_REG_X1)
-            state["previews"].append((sid, cb))
+            flags = u.reg_read(R.UC_ARM64_REG_X1) & 0xFFFFFFFF
+            cb = u.reg_read(R.UC_ARM64_REG_X2)
+            state["previews"].append((sid, flags, cb))
             u.reg_write(R.UC_ARM64_REG_X0, 1)
         elif addr == FW_FUNCS.DIR_OPEN:
             path = _read_cstr(u, u.reg_read(R.UC_ARM64_REG_X0))
@@ -461,7 +462,7 @@ def run_tests() -> None:
     assert (aux0 & 0xFF) == (4 | (4 << 4)), hex(aux0)
     slots = [struct.unpack_from("<QI", uc.mem_read(FW_DATA.SND_SLOT_BASE_VA, 128), i * 16) for i in range(8)]
     assert all(l == 2112 and (l % 192) == 0 for _, l in slots), slots
-    assert state["previews"] == [(6, 0)], f"expected 1 live preview call (6, NULL): {state['previews']}"
+    assert state["previews"] == [(6, 1, 0)], f"expected 1 live preview call (6, 1, NULL): {state['previews']}"
 
     # Change Shutter Volume (item 2, row 5 in 0x2D3) to Level 2 (idx 1) -> updates vol=2 + plays preview!
     vol_ev_tbl_va = struct.unpack_from("<Q", uc.mem_read(syms["z502_menu_cam_sounds_events"] + 5 * 8, 8))[0]
@@ -479,7 +480,7 @@ def run_tests() -> None:
     assert state["text_slots"][255] == ("2", FW_DATA.TEXT_STYLE_VALUE)
     call(periodic_wrapper, 100)
     assert struct.unpack("<I", uc.mem_read(FW_DATA.SND_SHUTTER_VOL_VA, 4))[0] == 3
-    assert len(state["previews"]) == 2 and state["previews"][1] == (6, 0)
+    assert len(state["previews"]) == 2 and state["previews"][1] == (6, 1, 0)
     print("PASS 3: sub-page 0x2D5 dynamic scan + pick M11 + Volume Level 2 + 2 live previews verified")
 
     # 4. Simplified Chinese (lang = 8) auto-localization: UTF-8 store, mode=4, CJK font (face=2, size=38, horiz=98)

@@ -55,8 +55,8 @@ class FW_DATA:
     MENU_STATE_VA = 0x0A0340BFA8      # 48B z502_menu_state_t inside TEXT_INIT slots 0xC2+0xC3 (ends 0x0A0340BFD7)
     MENU_STATE_SIZE = 48
 
-    RAW_PRECAP_STATE_VA = 0x0A0340BFD8  # 24B z502_raw_precap_state_t in spare slot 0xC3 (0x0A0340BFD8..0x0A0340BFEF <= 0x0A0340BFF3)
-    RAW_PRECAP_STATE_SIZE = 24
+    HIGH_SPEED_RAW_STATE_VA = 0x0A0340BFD8  # 24B z502_high_speed_raw_state_t in spare slot 0xC3 (0x0A0340BFD8..0x0A0340BFEF <= 0x0A0340BFF3)
+    HIGH_SPEED_RAW_STATE_SIZE = 24
     HSFC_MODE_VA = 0x0A03CE7A48         # u32 HSFC+ release mode (6=C15, 3=C30; 5=C60/4=C120 firmware leftovers)
     DRIVE_CATEGORY_VA = 0x0A03CE79FC    # u32 release-mode category (0=single, 1=continuous incl. C15/C30, 4=self-timer)
     DRIVE_CATEGORY_CONTINUOUS = 1       # FW_DRIVE_CATEGORY_VA value for continuous release modes
@@ -314,7 +314,8 @@ class FW_FUNCS:
     DIR_CLOSE = 0x402E604C            # uint32_t (fd) -> 0 on OK
     SETTINGS_GET = 0x40FE3B40         # wrapper 0x40fe1288
     SETTINGS_SET_BLOB = 0x40FE3C1C    # wrapper 0x40fe1348 (type 0xA only)
-    SOUND_PLAY_API = 0x40E2CC14       # w0=sound_id, x1=callback (async)
+    SOUND_PLAY_API = 0x40E2CC14       # w0=event_id, x1=callback (msg 0x04100051 beep/UI tone)
+    SHUTTER_PCM_PLAY = 0x40E2C590     # w0=sound_id, w1=flags, x2=cb (msg 0x04100030 dynamic PCM slot)
     SHUTTER_SOUND_SUBMIT = 0x40FA5F04
     KEY_SCAN_HANDLER = 0x40D29800     # contains legacy input-event bl at 0x40d29ad0
     KEY_STATE_COMPARE = 0x40D29428
@@ -404,7 +405,7 @@ class FW_HOOKS:
     KEY_SCAN_TICK = (0x40D29AD0, 0x40D29428)          # legacy input-event only (`bl 0x40d29428`, word 0x97fffe56)
     EARLY_BOOT_INIT = (0x40161168, 0x40160778)        # `bl 0x40160778`, word 0x97fffd84, inside EL1 early init 0x40161144 (CPU0 path from entry 0x40160000 -> 0x401602b0 b 0x40161144)
 
-    # C15/C30 RAW Pre-Release Capture (A2 direct-BL sites verified against c103-a2-five-role-map.json)
+    # C15/C30 high-speed RAW capture (A2 direct-BL sites verified against c103-a2-five-role-map.json)
     A2_MARK_SITES = (
         (0x40F510C4, 0x40F516D0),
         (0x40F514B4, 0x40F516D0),

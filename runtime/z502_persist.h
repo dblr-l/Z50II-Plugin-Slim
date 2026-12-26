@@ -26,13 +26,13 @@
  *   bit  4      Z502_PERSIST_SHUTTER_CFG      1 once user explicitly selected a mode (0 -> default Stock)
  *   bits 5..7   Z502_PERSIST_SHUTTER_HI       shutter_sound mode high 3 bits (5-bit mode 0..31: 3..16=14 SD WAVs)
  *   bits 8..10  Z502_PERSIST_SHUTTER_VOL      electronic shutter volume (0=default 2, 1..3=Level 1..3)
- *   bit  11     Z502_PERSIST_PRECAP_RAW       C15/C30 Pre-Release RAW enable (0=OFF, 1=ON)
- *   bit  12     Z502_PERSIST_PRECAP_CFG       1 once user explicitly toggled Pre-Release RAW (0 -> default OFF)
+ *   bit  11     Z502_PERSIST_HIGH_SPEED_RAW       C15/C30 High-Speed RAW enable (0=OFF, 1=ON)
+ *   bit  12     Z502_PERSIST_HIGH_SPEED_RAW_CFG       1 once user explicitly toggled High-Speed RAW (0 -> default OFF)
  *
  * Word2 = RAM mirror of item 0x0F20 at FW_PERSIST_WORD2_CAND_VA
  * (0x0a03e6a218, identical type=0 len=1 1-byte-in-u32 cell in 0x43eb5938).
  * Same magic (0xA000) + CRC-8 (poly 0x07) layout, providing 13 additional bits:
- *   bits 0..1   Z502_PERSIST_W2_PRECAP_BURST  Pre-Release Burst tier (0=Stock, 1=2x, 2=Max)
+ *   bits 0..1   Z502_PERSIST_W2_HIGH_SPEED_RAW_BURST  High-Speed RAW burst tier (0=Stock, 1=2x, 2=Max)
  *   bits 2..4   Z502_PERSIST_W2_AI_BIRD       Legacy Bird AF model (1=V4, 2=V3, 3=V2, 4=V3 Cal);
  *                                             migrated once into Word4 AI_BIRD_ID and cleared
  *   bits 5..7   Z502_PERSIST_W2_AI_OTHER      Other AF models preset (0=Stock, 1=All, 2=Animal,
@@ -82,14 +82,14 @@
 #define Z502_PERSIST_SHUTTER_HI_MASK      0x7u
 #define Z502_PERSIST_SHUTTER_VOL_SHIFT    8u
 #define Z502_PERSIST_SHUTTER_VOL_MASK     0x7u
-#define Z502_PERSIST_PRECAP_RAW_SHIFT     11u
-#define Z502_PERSIST_PRECAP_RAW_MASK      0x1u
-#define Z502_PERSIST_PRECAP_CFG_SHIFT     12u
-#define Z502_PERSIST_PRECAP_CFG_MASK      0x1u
+#define Z502_PERSIST_HIGH_SPEED_RAW_SHIFT     11u
+#define Z502_PERSIST_HIGH_SPEED_RAW_MASK      0x1u
+#define Z502_PERSIST_HIGH_SPEED_RAW_CFG_SHIFT     12u
+#define Z502_PERSIST_HIGH_SPEED_RAW_CFG_MASK      0x1u
 
 /* Word2 (item 0x0F20) bit fields */
-#define Z502_PERSIST_W2_PRECAP_BURST_SHIFT 0u
-#define Z502_PERSIST_W2_PRECAP_BURST_MASK  0x3u
+#define Z502_PERSIST_W2_HIGH_SPEED_RAW_BURST_SHIFT 0u
+#define Z502_PERSIST_W2_HIGH_SPEED_RAW_BURST_MASK  0x3u
 #define Z502_PERSIST_W2_AI_BIRD_SHIFT      2u
 #define Z502_PERSIST_W2_AI_BIRD_MASK       0x7u
 #define Z502_PERSIST_W2_AI_OTHER_SHIFT     5u

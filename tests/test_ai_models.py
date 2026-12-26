@@ -12,7 +12,7 @@ Verifies:
      written to live pool slot, DCACHE_CLEAN called, steady-state tick does zero SD I/O.
   3. Fail-closed rejection (missing file, bad CRC, cmd-head mismatch) leaves pool intact and
      reverts live menu pick back to Stock; explicit Stock pick restores immutable ROM payload.
-  4. Warm-boot auto-apply from Word2 (0x0F20 bits 2..7) without disturbing raw_precap_burst
+  4. Warm-boot auto-apply from Word2 (0x0F20 bits 2..7) without disturbing high_speed_raw_burst
      (bits 0..1), plus MTX_IPUSVC busy retry behavior.
 """
 from __future__ import annotations
@@ -33,6 +33,8 @@ STOP = 0x50000000
 STACK_TOP = 0x60008000
 
 AI_STATE_VA = 0x0A0340BFF0
+GATE_STATE_VA = 0x0A0340BF28
+MENU_FLAGS_VA = 0x0A0340BFD4
 WORD2_VA = 0x0A03E6A218
 WORD4_VA = 0x0A03E6A3D4
 
@@ -166,6 +168,10 @@ def _make_uc(elf_bytes: bytes, stock_eg: bytes):
     ):
         uc.mem_map(base, sz)
 
+    # Populate a valid gate heartbeat past the boot grace window; grace tests reset it explicitly.
+    uc.mem_write(GATE_STATE_VA, struct.pack(
+        "<12I", 0x5A353032, 3, 48, 51, 1, 0, 1, 100, 100, 0xFFFFFFFF, 0, 0))
+
     # Populate mock IPU pool descriptor + all 5 stock models in DRAM pool
     uc.mem_write(IPU_POOL_BASE_PTR_VA, struct.pack("<Q", MOCK_POOL_VA))
     uc.mem_write(IPU_DESC_PTR_VA, struct.pack("<Q", MOCK_DESC_VA))
@@ -216,6 +222,7 @@ def _make_uc(elf_bytes: bytes, stock_eg: bytes):
         "lang": 8,
         "reg_checks": 0,
         "opens": [],
+        "reads": [],
         "allocs": 0,
         "alloc_attempts": 0,
         "frees": 0,
@@ -264,6 +271,7 @@ def _make_uc(elf_bytes: bytes, stock_eg: bytes):
             dst = u.reg_read(UC_ARM64_REG_X1)
             want = u.reg_read(UC_ARM64_REG_X2) & 0xFFFFFFFF
             actual_ptr = u.reg_read(UC_ARM64_REG_X3)
+            env["reads"].append((env["fds"][fd][2] if fd in env["fds"] else None, want))
             if fd not in env["fds"]:
                 u.reg_write(UC_ARM64_REG_X0, 0xFFFFFFFFFFFFFFFF)
             elif env["fds"][fd][2].lower() in env["fail_read_paths"]:
@@ -451,6 +459,102 @@ def main() -> int:
         animal_pay = _forge_crc32(a_cmd + bytes((i * 29 + 3) & 0xFF for i in range(a_plen - 20)), 0xEE2F6617)
         animal_raw_pcnnp = _make_pcnnp_hdr(a_hoff, a_plen) + animal_pay
 
+        bird_slot_va = MOCK_POOL_VA + MOCK_PCNNP_OFF + b_rel
+        animal_slot_va = MOCK_POOL_VA + MOCK_PCNNP_OFF + a_rel
+        stock_bird_pay = stock[b_rom - 0x40160000 + b_hoff : b_rom - 0x40160000 + b_hoff + b_plen]
+
+        def _st() -> int:
+            return struct.unpack("<I", uc.mem_read(AI_STATE_VA, 4))[0]
+
+        def _set_gate_ticks(n: int) -> None:
+            uc.mem_write(GATE_STATE_VA, struct.pack(
+                "<12I", 0x5A353032, 3, 48, 51, 1, 0, 1, n, n, 0xFFFFFFFF, 0, 0))
+
+        def _boot_reset() -> None:
+            uc.mem_write(AI_STATE_VA, struct.pack("<I", 0))
+            uc.mem_write(MENU_FLAGS_VA, struct.pack("<I", 0))
+
+        # PASS 0.5: boot/warm-resume grace window, parent-menu scan deferral, cold-skip sync,
+        #           32 KiB read chunks, Normal-selection zero SD I/O
+        call(syms["z502_persist_set_field_w4"], 6, 0x7F, 1)
+        call(syms["z502_persist_set_field_w2"], 2, 0x7, 0)
+        env["files"]["A:\\AI_MODELS\\PCNNP744_V4.BIN"] = bird_v4_z8m1
+        call(syms["z502_gate_boot_clear"])
+        assert bytes(uc.mem_read(GATE_STATE_VA, 204)) == b"\x00" * 204
+        _set_gate_ticks(14)
+        env["opens"].clear()
+        env["dir_opens"].clear()
+        assert call(syms["z502_ai_bird_menu_count"]) == 9
+        assert call(syms["z502_ai_bird_menu_get"]) == 1
+        assert _read_cstr(uc, call(syms["z502_ai_bird_menu_short"], 1)) == "V4"
+        assert call(syms["z502_ai_other_menu_count"]) == 1
+        assert call(syms["z502_ai_other_menu_get"]) == 0
+        assert env["opens"] == [] and env["dir_opens"] == [], "boot parent menu must not scan SD"
+        st = _st()
+        assert (st & 0xE0000000) == 0xA0000000 and (st & 0x10000000), hex(st)
+        env["reads"].clear()
+        env["opens"].clear()
+        call(syms["z502_ai_models_tick"])
+        assert env["reads"] == [] and env["opens"] == [], "tick 14 must stay inside grace window"
+        assert bytes(uc.mem_read(bird_slot_va + b_hoff, b_plen)) == stock_bird_pay
+        _set_gate_ticks(15)
+        env["reads"].clear()
+        env["opens"].clear()
+        call(syms["z502_ai_models_tick"])
+        assert bytes(uc.mem_read(bird_slot_va + b_hoff, b_plen)) == bird_v4_pay
+        assert _st() & 0x1
+        assert env["opens"] == ["A:\\AI_MODELS\\PCNNP744_V4.BIN"] * 2
+        assert env["reads"] and all(want == 32768 for _path, want in env["reads"])
+        assert len(env["reads"]) <= 100, len(env["reads"])
+        for _ in range(4):
+            call(syms["z502_ai_models_tick"])
+        st = _st()
+        assert ((st >> 0) & 0x1F) == 0x1F
+        assert (st & 0x10000000) == 0, "fresh_boot must clear once all slots are synced"
+
+        # Normal selection: boot sync marks all slots with zero SD I/O or allocation
+        call(syms["z502_persist_set_field_w4"], 6, 0x7F, 0)
+        uc.mem_write(bird_slot_va + b_hoff, stock_bird_pay)
+        call(syms["z502_gate_boot_clear"])
+        _set_gate_ticks(15)
+        env["opens"].clear()
+        env["reads"].clear()
+        env["dir_opens"].clear()
+        alloc_before, mtx_before = env["allocs"], env["mtx_locks"]
+        for _ in range(5):
+            call(syms["z502_ai_models_tick"])
+        assert ((_st() >> 0) & 0x1F) == 0x1F
+        assert (_st() & 0x10000000) == 0
+        assert env["opens"] == [] and env["reads"] == [] and env["dir_opens"] == []
+        assert env["allocs"] == alloc_before and env["mtx_locks"] == mtx_before
+
+        # Warm resume after sleep: same 204 B clear and same 1.5 s grace before SD sync
+        call(syms["z502_persist_set_field_w4"], 6, 0x7F, 1)
+        call(syms["z502_gate_boot_clear"])
+        _set_gate_ticks(14)
+        env["opens"].clear()
+        env["reads"].clear()
+        call(syms["z502_ai_models_tick"])
+        assert env["opens"] == [] and env["reads"] == []
+        _set_gate_ticks(15)
+        call(syms["z502_ai_models_tick"])
+        assert bytes(uc.mem_read(bird_slot_va + b_hoff, b_plen)) == bird_v4_pay
+
+        # Clean up synthetic boot state before PASS 1
+        call(syms["z502_persist_set_field_w4"], 6, 0x7F, 0)
+        call(syms["z502_persist_set_field_w2"], 5, 0x7, 0)
+        uc.mem_write(bird_slot_va + b_hoff, stock_bird_pay)
+        env["files"].clear()
+        env["opens"].clear()
+        env["reads"].clear()
+        env["dir_opens"].clear()
+        env["dcache_cleans"].clear()
+        env["allocs"] = env["frees"] = 0
+        env["mtx_locks"] = env["mtx_unlocks"] = 0
+        call(syms["z502_gate_boot_clear"])
+        _set_gate_ticks(100)
+        print("PASS 0.5: boot/warm grace, deferred menu scan, cold-skip sync 32 KiB, Normal zero-I/O OK")
+
         # PASS 1: Empty SD card -> dynamic menu shows ONLY "标准" (count == 1);
         #         also verify fail-closed when load_cnt < 15 or pool_base invalid
         call(syms["z502_ai_bird_menu_open"])
@@ -490,8 +594,6 @@ def main() -> int:
         for _ in range(6):
             call(syms["z502_ai_models_tick"])
 
-        bird_slot_va = MOCK_POOL_VA + MOCK_PCNNP_OFF + b_rel
-        animal_slot_va = MOCK_POOL_VA + MOCK_PCNNP_OFF + a_rel
         assert bytes(uc.mem_read(bird_slot_va + b_hoff, b_plen)) == bird_v4_pay
         assert bytes(uc.mem_read(animal_slot_va + a_hoff, a_plen)) == animal_pay
         assert env["allocs"] == env["frees"] and env["allocs"] >= 2
@@ -518,7 +620,6 @@ def main() -> int:
         assert call(syms["z502_ai_bird_menu_get"]) == 0
         assert bytes(uc.mem_read(bird_slot_va + b_hoff, b_plen)) == bird_v4_pay  # untouched
         call(syms["z502_ai_models_tick"])
-        stock_bird_pay = stock[b_rom - 0x40160000 + b_hoff : b_rom - 0x40160000 + b_hoff + b_plen]
         assert bytes(uc.mem_read(bird_slot_va + b_hoff, b_plen)) == stock_bird_pay
         env["files"].pop("A:\\AI_MODELS\\PCNNP744_V5_1.BIN")
 
@@ -529,9 +630,9 @@ def main() -> int:
         assert bytes(uc.mem_read(bird_slot_va + b_hoff, b_plen)) == stock_bird_pay
         print("PASS 3: corrupt file fail-closed + Stock ROM rollback OK")
 
-        # PASS 4: Warm-boot auto-apply from Word4 (preserving W2 raw_precap_burst bits 0..1)
+        # PASS 4: Warm-boot auto-apply from Word4 (preserving W2 high_speed_raw_burst bits 0..1)
         #         + mutex busy retry behavior
-        call(syms["z502_persist_set_field_w2"], 0, 0x3, 2)  # raw_precap_burst = Max (2)
+        call(syms["z502_persist_set_field_w2"], 0, 0x3, 2)  # high_speed_raw_burst = Max (2)
         call(syms["z502_ai_bird_menu_open"])
         call(syms["z502_ai_other_menu_open"])
         call(syms["z502_ai_bird_menu_pick"], 1)             # Bird = V4
@@ -596,9 +697,6 @@ def main() -> int:
         print("PASS 5: dual-dir scan, unknown/corrupt hidden, Word4 persist, legacy Word2 migration OK")
 
         # PASS 6: edge/branch coverage, persist isolation, ABI callee-saved/SP guard
-        def _st() -> int:
-            return struct.unpack("<I", uc.mem_read(AI_STATE_VA, 4))[0]
-
         v2_pay, v2_z8m1 = _make_bird_variant(2, 0x4BAEC45A, 0x02)
         v5_384_pay, v5_384_z8m1 = _make_bird_variant(5, 0x4E8F4BCE, 0x38)
         radar_pay, radar_z8m1 = _make_bird_variant(6, 0x8C00D73F, 0x7A)
@@ -685,28 +783,38 @@ def main() -> int:
         call(syms["z502_persist_set_field_w2"], 2, 0x7, 3)
         assert call(syms["z502_ai_bird_menu_get"]) == 4
         assert call(syms["z502_persist_get_field_w4"], 6, 0x7F, 0) == 4
-        # Boot-cleared availability mask must not hide a persisted custom bird
-        # build in the parent-row summary before the submenu open scan runs.
+        # Boot-cleared availability mask shows persisted custom bird build in the
+        # parent-row summary without touching SD; submenu open performs the scan once.
         call(syms["z502_persist_set_field_w4"], 6, 0x7F, 8)
-        uc.mem_write(AI_STATE_VA, struct.pack("<I", 0))
+        _boot_reset()
+        env["dir_opens"].clear()
+        env["opens"].clear()
         assert call(syms["z502_ai_bird_menu_count"]) == 9
         assert call(syms["z502_ai_bird_menu_get"]) == 8
         assert _read_cstr(uc, call(syms["z502_ai_bird_menu_short"], 8)) == "TRUNK1"
-        env["dir_opens"].clear()
-        env["opens"].clear()
-        call(syms["z502_ai_bird_menu_open"])
         assert env["dir_opens"] == [] and env["opens"] == [], (
-            "submenu open must reuse the parent-row prefill scan instead of scanning SD twice"
+            "parent-row refresh must not scan SD after boot"
         )
+        call(syms["z502_ai_bird_menu_open"])
+        assert env["dir_opens"] == ["A:\\AI_MODELS\\", "A:\\"]
         assert call(syms["z502_ai_bird_menu_count"]) == 9
         assert call(syms["z502_ai_bird_menu_get"]) == 8
         env["dir_opens"].clear()
         call(syms["z502_ai_bird_menu_open"])
-        assert env["dir_opens"] == ["A:\\AI_MODELS\\", "A:\\"], "next submenu open must rescan normally"
-        uc.mem_write(AI_STATE_VA, struct.pack("<I", 0))
+        assert env["dir_opens"] == ["A:\\AI_MODELS\\", "A:\\"], "each submenu open rescans SD"
+        env["files"].clear()
+        _boot_reset()
+        env["dir_opens"].clear()
+        env["opens"].clear()
+        assert call(syms["z502_ai_bird_menu_count"]) == 9
         assert call(syms["z502_ai_bird_menu_get"]) == 8
+        assert env["dir_opens"] == [] and env["opens"] == []
+        call(syms["z502_ai_bird_menu_open"])
+        assert env["dir_opens"] == ["A:\\AI_MODELS\\", "A:\\"]
+        assert call(syms["z502_ai_bird_menu_count"]) == 1
+        assert call(syms["z502_ai_bird_menu_get"]) == 0
         call(syms["z502_persist_set_field_w4"], 6, 0x7F, 0)
-        uc.mem_write(AI_STATE_VA, struct.pack("<I", 0))
+        _boot_reset()
         opens_before = len(env["opens"])
         assert call(syms["z502_ai_bird_menu_count"]) == 1
         assert call(syms["z502_ai_bird_menu_get"]) == 0
@@ -973,7 +1081,7 @@ def main() -> int:
         assert ((st_now >> 18) & 0xF) == 0x01
         assert call(syms["z502_persist_get_field_w2"], 5, 7, 0) == 0
         assert call(syms["z502_ai_other_menu_get"]) == 0
-        assert (((st_now >> 5) & 0x1F) & 0x1E) == 0
+        assert (((st_now >> 5) & 0x1F) & 0x1E) == 0x1E
         assert ((st_now >> 0) & 0x1F) & 0x1 == 1
         assert bytes(uc.mem_read(animal_slot_va + a_hoff, a_plen)) == stock_animal_pay
 
@@ -982,9 +1090,9 @@ def main() -> int:
         call(syms["z502_ai_models_tick"])
         st_now = _st()
         assert ((st_now >> 22) & 0xF) == 7
-        assert call(syms["z502_persist_get_field_w2"], 5, 7, 0) == 2
-        assert ((st_now >> 0) & 0x1F) & 0x2 == 0x2
-        assert (((st_now >> 5) & 0x1F) & 0x1E) == 0
+        assert call(syms["z502_persist_get_field_w2"], 5, 7, 0) == 0
+        assert ((st_now >> 0) & 0x1F) & 0x1E == 0
+        assert (((st_now >> 5) & 0x1F) & 0x1E) == 0x1E
 
         env["files"].clear()
         env["dir_extra"].clear()
@@ -1042,7 +1150,14 @@ def main() -> int:
         env["files"].clear()
         env["dir_extra"].clear()
         call(syms["z502_persist_set_field_w2"], 5, 7, 4)
-        uc.mem_write(AI_STATE_VA, struct.pack("<I", 0xA0000000))
+        _boot_reset()
+        env["opens"].clear()
+        assert call(syms["z502_ai_other_menu_count"]) == 5
+        assert call(syms["z502_ai_other_menu_get"]) == 4
+        assert _read_cstr(uc, call(syms["z502_ai_other_menu_short"], 4)) == "人+CAR"
+        assert env["opens"] == [], "other parent row must not scan SD after boot"
+        call(syms["z502_ai_other_menu_open"])
+        assert len(env["opens"]) > 0
         assert call(syms["z502_ai_other_menu_count"]) == 1
         assert call(syms["z502_ai_other_menu_get"]) == 0
         assert _read_cstr(uc, call(syms["z502_ai_other_menu_short"], 0)) == "标准"
@@ -1053,18 +1168,158 @@ def main() -> int:
         env["files"]["A:\\PCNNP700.BIN"] = b"a"
         env["files"]["A:\\PCNNP750.BIN"] = b"a"
         call(syms["z502_persist_set_field_w2"], 5, 7, 4)
-        uc.mem_write(AI_STATE_VA, struct.pack("<I", 0xA0000000))
+        _boot_reset()
         env["opens"].clear()
+        assert call(syms["z502_ai_other_menu_count"]) == 5
+        assert call(syms["z502_ai_other_menu_get"]) == 4
+        assert _read_cstr(uc, call(syms["z502_ai_other_menu_short"], 4)) == "人+CAR"
+        assert env["opens"] == []
+        call(syms["z502_ai_other_menu_open"])
+        assert len(env["opens"]) > 0
         assert call(syms["z502_ai_other_menu_count"]) == 2
         assert call(syms["z502_ai_other_menu_get"]) == 1
         assert _read_cstr(uc, call(syms["z502_ai_other_menu_short"], 1)) == "人+CAR"
-        assert len(env["opens"]) > 0
         env["opens"].clear()
         call(syms["z502_ai_other_menu_open"])
-        assert env["opens"] == [], "submenu open must reuse the parent-row prefill scan"
-        assert call(syms["z502_ai_other_menu_count"]) == 2
-        assert call(syms["z502_ai_other_menu_get"]) == 1
-        assert _read_cstr(uc, call(syms["z502_ai_other_menu_short"], 1)) == "人+CAR"
+        assert len(env["opens"]) > 0, "each submenu open rescans available files"
+
+        # PASS 6.6: Other-subject partial-apply failure rollback (boot auto-sync & live pick)
+        stock_animal_pay = stock[a_rom - 0x40160000 + a_hoff : a_rom - 0x40160000 + a_hoff + a_plen]
+        # Case A: boot auto-sync with persisted All (1); Animal succeeds, Airplane missing ->
+        #         must clear Word2 AI_OTHER, revert outer summary to Normal, and restore Animal slot to stock ROM!
+        env["files"].clear()
+        env["dir_extra"].clear()
+        env["files"]["A:\\PCNNP740.BIN"] = animal_raw_pcnnp
+        uc.mem_write(animal_slot_va + a_hoff, stock_animal_pay)
+        call(syms["z502_persist_set_field_w4"], 6, 0x7F, 0)
+        call(syms["z502_persist_set_field_w2"], 5, 7, 1)  # All
+        _boot_reset()
+        _set_gate_ticks(15)
+        call(syms["z502_ai_models_tick"])  # slot 0 (Bird Stock fast path)
+        call(syms["z502_ai_models_tick"])  # slot 1 (Animal custom applied)
+        assert bytes(uc.mem_read(animal_slot_va + a_hoff, 32)) == animal_pay[:32]
+        call(syms["z502_ai_models_tick"])  # slot 2 (Airplane missing -> triggers rollback)
+        assert call(syms["z502_persist_get_field_w2"], 5, 7, 0) == 0, "boot failure must clear Word2 AI_OTHER"
+        assert call(syms["z502_ai_other_menu_get"]) == 0
+        assert _read_cstr(uc, call(syms["z502_ai_other_menu_short"], 0)) == "标准"
+        st_rb = _st()
+        assert (st_rb & 0x10000000) == 0, "rollback must clear fresh_boot bit"
+        assert (((st_rb >> 5) & 0x1F) & 0x1E) == 0x1E, "rollback must set live bits on OTHER_SLOTS"
+        for _ in range(4):
+            call(syms["z502_ai_models_tick"])
+        assert bytes(uc.mem_read(animal_slot_va + a_hoff, a_plen)) == stock_animal_pay, (
+            "Animal slot written before Airplane failure must be restored to stock ROM"
+        )
+        assert (_st() & 0x1F) == 0x1F and ((_st() >> 5) & 0x1F) == 0
+
+        # Case B: live menu pick All with Airplane missing -> Animal slot must also be rolled back to stock ROM
+        env["files"].clear()
+        env["files"]["A:\\PCNNP740.BIN"] = animal_raw_pcnnp
+        env["files"]["A:\\PCNNP754.BIN"] = b"x"
+        env["files"]["A:\\PCNNP700.BIN"] = b"x"
+        env["files"]["A:\\PCNNP750.BIN"] = b"x"
+        call(syms["z502_ai_other_menu_open"])
+        call(syms["z502_ai_other_menu_pick"], 1)  # All
+        del env["files"]["A:\\PCNNP754.BIN"]  # Airplane vanishes before tick
+        call(syms["z502_ai_models_tick"])  # slot 1 Animal custom written
+        assert bytes(uc.mem_read(animal_slot_va + a_hoff, 32)) == animal_pay[:32]
+        call(syms["z502_ai_models_tick"])  # slot 2 Airplane fails -> triggers full OTHER rollback
+        assert call(syms["z502_persist_get_field_w2"], 5, 7, 0) == 0
+        for _ in range(4):
+            call(syms["z502_ai_models_tick"])
+        assert bytes(uc.mem_read(animal_slot_va + a_hoff, a_plen)) == stock_animal_pay, (
+            "live pick mid-failure must restore already-written Animal slot to stock ROM"
+        )
+        assert (_st() & 0x1F) == 0x1F and ((_st() >> 5) & 0x1F) == 0
+
+        # Case C: stock rollback itself fails (bad pool_base) -> must terminate without infinite retry loop
+        uc.mem_write(IPU_POOL_BASE_PTR_VA, struct.pack("<Q", 0))
+        call(syms["z502_ai_other_menu_pick"], 0)  # Stock (marks OTHER_SLOTS live=1)
+        for _ in range(4):
+            call(syms["z502_ai_models_tick"])
+        assert (_st() & 0x1F) == 0x1F and ((_st() >> 5) & 0x1F) == 0, "failed stock restore must not loop forever"
+        uc.mem_write(IPU_POOL_BASE_PTR_VA, struct.pack("<Q", MOCK_POOL_VA))
+        print("PASS 6.6: Other-subject boot/live partial-apply failure rollback & no-loop guard OK")
+
+        # PASS 6.7: Rollback-stage BUSY retries indefinitely with non-blocking single trylock (0 sleeps)
+        # 6.7a: boot auto-sync All -> Animal written, Airplane missing -> BUSY for 6 ticks -> release -> restored
+        env["files"].clear()
+        env["dir_extra"].clear()
+        env["files"]["A:\\PCNNP740.BIN"] = animal_raw_pcnnp
+        uc.mem_write(animal_slot_va + a_hoff, stock_animal_pay)
+        call(syms["z502_persist_set_field_w4"], 6, 0x7F, 0)
+        call(syms["z502_persist_set_field_w2"], 5, 7, 1)  # All
+        _boot_reset()
+        _set_gate_ticks(15)
+        call(syms["z502_ai_models_tick"])  # slot 0 Bird stock fast path
+        call(syms["z502_ai_models_tick"])  # slot 1 Animal custom written
+        assert bytes(uc.mem_read(animal_slot_va + a_hoff, 32)) == animal_pay[:32]
+        call(syms["z502_ai_models_tick"])  # slot 2 Airplane missing -> enters rollback
+        assert call(syms["z502_persist_get_field_w2"], 5, 7, 0) == 0
+        assert _read_cstr(uc, call(syms["z502_ai_other_menu_short"], 0)) == "标准"
+        env["mtx_busy_count"] = 100
+        sleeps_before = env["sleeps"]
+        for _ in range(6):
+            call(syms["z502_ai_models_tick"])
+            st_b = _st()
+            assert ((st_b >> 22) & 0xF) == 12, f"expected BUSY(12), got {(st_b >> 22) & 0xF}"
+            assert ((st_b >> 0) & 0x1F) & 0x2 == 0, "Animal slot must stay unsynced while rollback BUSY"
+            assert ((st_b >> 5) & 0x1F) & 0x2 == 0x2, "Animal slot must keep live=1 while rollback BUSY"
+        assert env["sleeps"] == sleeps_before, "rollback trylock must NEVER sleep/block CaptureService"
+        # Release lock -> Animal restores to stock ROM and remaining slots sync cleanly
+        env["mtx_busy_count"] = 0
+        for _ in range(4):
+            call(syms["z502_ai_models_tick"])
+        assert bytes(uc.mem_read(animal_slot_va + a_hoff, a_plen)) == stock_animal_pay
+        assert (_st() & 0x1F) == 0x1F and ((_st() >> 5) & 0x1F) == 0 and ((_st() >> 22) & 0xF) == 0
+
+        # 6.7b: live menu pick All mid-failure -> BUSY for 5 ticks (0 sleeps) -> release -> restored
+        env["files"].clear()
+        env["files"]["A:\\PCNNP740.BIN"] = animal_raw_pcnnp
+        env["files"]["A:\\PCNNP754.BIN"] = b"x"
+        env["files"]["A:\\PCNNP700.BIN"] = b"x"
+        env["files"]["A:\\PCNNP750.BIN"] = b"x"
+        call(syms["z502_ai_other_menu_open"])
+        call(syms["z502_ai_other_menu_pick"], 1)  # All
+        del env["files"]["A:\\PCNNP754.BIN"]
+        call(syms["z502_ai_models_tick"])  # slot 1 Animal custom written
+        call(syms["z502_ai_models_tick"])  # slot 2 Airplane fails -> enters rollback
+        env["mtx_busy_count"] = 100
+        sleeps_before = env["sleeps"]
+        for _ in range(5):
+            call(syms["z502_ai_models_tick"])
+            assert ((_st() >> 0) & 0x2) == 0 and ((_st() >> 5) & 0x2) == 0x2
+        assert env["sleeps"] == sleeps_before
+        env["mtx_busy_count"] = 0
+        for _ in range(4):
+            call(syms["z502_ai_models_tick"])
+        assert bytes(uc.mem_read(animal_slot_va + a_hoff, a_plen)) == stock_animal_pay
+        assert (_st() & 0x1F) == 0x1F and ((_st() >> 5) & 0x1F) == 0
+
+        # 6.7c: Bird rollback BUSY retry (including mtx handle==0 -> BUSY) -> release -> restored
+        env["files"].clear()
+        env["files"]["A:\\AI_MODELS\\PCNNP744_V4.BIN"] = bird_v4_z8m1
+        call(syms["z502_ai_bird_menu_open"])
+        call(syms["z502_ai_bird_menu_pick"], 1)  # V4
+        call(syms["z502_ai_models_tick"])
+        assert bytes(uc.mem_read(bird_slot_va + b_hoff, 32)) == bird_v4_pay[:32]
+        # Switch to Stock while lock handle is 0, then lock busy -> must keep retrying without sleep
+        uc.mem_write(IPU_MTX_SVC_VA, struct.pack("<I", 0))
+        call(syms["z502_ai_bird_menu_pick"], 0)  # Stock (sync=0, live=1)
+        sleeps_before = env["sleeps"]
+        call(syms["z502_ai_models_tick"])
+        assert ((_st() >> 22) & 0xF) == 12 and ((_st() >> 0) & 1) == 0 and ((_st() >> 5) & 1) == 1
+        uc.mem_write(IPU_MTX_SVC_VA, struct.pack("<I", 1))
+        env["mtx_busy_count"] = 100
+        for _ in range(5):
+            call(syms["z502_ai_models_tick"])
+            assert ((_st() >> 0) & 1) == 0 and ((_st() >> 5) & 1) == 1
+        assert env["sleeps"] == sleeps_before
+        env["mtx_busy_count"] = 0
+        call(syms["z502_ai_models_tick"])
+        assert bytes(uc.mem_read(bird_slot_va + b_hoff, b_plen)) == stock_bird_pay
+        assert (_st() & 0x1F) == 0x1F and ((_st() >> 5) & 0x1F) == 0 and ((_st() >> 22) & 0xF) == 0
+        print("PASS 6.7: Rollback non-blocking trylock BUSY continuous retry (boot/live/Bird, 0 sleeps) OK")
 
         uc.mem_write(MOCK_HEAP_BASE, b"123456789")
         assert call(syms["z502_ai_crc32"], MOCK_HEAP_BASE, 9) == 0xCBF43926
