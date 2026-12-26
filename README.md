@@ -29,11 +29,13 @@
 
 ---
 
-## Prebuilt Releases (Latest: `v1.12.2-c103`)
+## Prebuilt Releases (Latest on this fork: `z50ii-c103-slim`)
 
 Every `.zplugin` under `releases/` is a pure differential SAPLUGIN v6 package containing **zero unmodified stock Nikon firmware bytes and zero third-party AI model weights** — built exclusively from clean-room `AGPL-3.0-or-later` source code in this repository:
 
-- **[`releases/v1.12.2-c103/`](releases/v1.12.2-c103/RELEASE-README.md) (Latest — Deep Audit & Hardening Release, Clean 9-in-1)**:
+- **[`releases/z50ii-c103-slim/`](releases/z50ii-c103-slim/RELEASE-README.md) (Latest on this fork — Z50II Plugin Slim, hardware-verified 7-feature suite)**:
+  - `Z50II-C103-slim.zplugin` (`98,025 B`, SHA-256 `55bbc2a5dd84e6a45bb7693a7da48e369bc857ca02c3866d7e796ffbb391acfd`): Slim suite containing custom shutter sound, forced electronic shutter, C15/C30 RAW saving with pre-release duration, battery HUD, dynamic SD AI model selection, menu gate and firmware badge/shutter count. Verified on Z50II C1.03 after power-cycle restart on 2026-12-27.
+- **[`releases/v1.12.2-c103/`](releases/v1.12.2-c103/RELEASE-README.md) (Upstream latest — Deep Audit & Hardening Release, Clean 9-in-1)**:
   - `Z50II-C103-combo.zplugin` (`128,596 B`): Fixes Wave521C H.265/H.264 hardware `confWin` crop (`pop+0xD0..0xDC`), eliminates `0x2EB` vs `ai_other` slot collision (dedicated slots `294/295`), upgrades Gyroflow `.MOV/.MP4` embedder to `DCACHE_CIVAC` + 64-bit streaming box parser (unlimited clip length & EOF `moov`), limits black mask to Video Live View, adds atomic `ldaxr/stlxr` persistence & ZH→EN hot-switch fix (**16/16 Unicorn tests passing**).
 - **[`releases/v1.12.1-c103/`](releases/v1.12.1-c103/RELEASE-README.md)**: Clean 9-in-1 with experimental `photo_crop` removed from `combo` (`Z50II-C103-combo.zplugin` `127,030 B`).
 - **[`releases/v1.12.0-c103/`](releases/v1.12.0-c103/RELEASE-README.md)**: Experimental 10-in-1 with `photo_crop` (`Z50II-C103-combo.zplugin` `131,442 B`).
@@ -77,8 +79,8 @@ Every `.zplugin` under `releases/` is a pure differential SAPLUGIN v6 package co
    - Connect your Z50II to ZFlashKit.
    - If any plugin is currently installed, click **`Revert`** first, wait for completion, and verify status is clean (`empty`).
 4. **Flash `.zplugin`**:
-   - Select `Z50II-C103-combo.zplugin` (9-in-1 full suite).
-   - Verify its SHA-256 against [`releases/v1.12.2-c103/SHA256SUMS.txt`](releases/v1.12.2-c103/SHA256SUMS.txt).
+   - On this fork, select `releases/z50ii-c103-slim/Z50II-C103-slim.zplugin` (slim suite, latest on this fork); alternatively select the upstream `releases/v1.12.2-c103/Z50II-C103-combo.zplugin` (full combo).
+   - Verify its SHA-256 against the corresponding `SHA256SUMS.txt` file.
    - Flash via ZFlashKit and wait until write & read-back verification finishes 100%.
 5. **Disconnect & Reboot**:
    - Power off the camera, **unplug the USB cable**, and power it back on.

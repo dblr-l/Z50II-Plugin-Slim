@@ -29,11 +29,13 @@
 
 ---
 
-## 预编译发布包（最新版：`v1.12.2-c103`）
+## 预编译发布包（本 Fork 最新：`z50ii-c103-slim`）
 
 `releases/` 下各版本的 `.zplugin` 均为纯差分 SAPLUGIN v6 包，**包含 0 字节未修改的原厂尼康固件与 0 字节第三方模型权重**，全部由本仓库 `AGPL-3.0-or-later` 洁净室源码编译生成：
 
-- **[`releases/v1.12.2-c103/`](releases/v1.12.2-c103/RELEASE-README.md)（最新版 — 全库深度审查加固版，九合一全绿 16/16 测试）**：
+- **[`releases/z50ii-c103-slim/`](releases/z50ii-c103-slim/RELEASE-README.md)（本 Fork 最新 — Z50II 插件精简版，真机验证通过的七合一精简套件）**：
+  - `Z50II-C103-slim.zplugin`（`98,025 B`，SHA-256 `55bbc2a5dd84e6a45bb7693a7da48e369bc857ca02c3866d7e796ffbb391acfd`）：包含自定义电子快门声、强制电子快门、C15/C30 RAW 存储与预拍时长扩展、电池电量 HUD、SD 卡动态 AI 模型选择、菜单门控以及固件版本徽标/快门次数。2026-12-27 已通过 Z50II C1.03 断电重启后的真机验收。
+- **[`releases/v1.12.2-c103/`](releases/v1.12.2-c103/RELEASE-README.md)（上游最新版 — 全库深度审查加固版，九合一全绿 16/16 测试）**：
   - `Z50II-C103-combo.zplugin`（`128,596 B`）：修正 Wave521C 硬件裁剪偏移（`pop+0xD0..0xDC`，H.265 & H.264 真正无失真裁切不压扁）、彻底消除 `0x2EB` 固件版本页与 `ai_other` 的文字槽冲突（改用独立保留槽 `294/295` + 编译期防撞检查）、陀螺仪 `.MOV` 直嵌升级 `DCACHE_CIVAC` + 64 位流式盒解析（长视频与 EOF-`moov` 全兼容）、视频黑条遮罩限定视频模式不遮拍照、持久化升级 `ldaxr/stlxr` 原子写及中英热切换修复。
 - **[`releases/v1.12.1-c103/`](releases/v1.12.1-c103/RELEASE-README.md)**：精简九合一（移除实验性 `photo_crop`，`Z50II-C103-combo.zplugin` `127,030 B`）。
 - **[`releases/v1.12.0-c103/`](releases/v1.12.0-c103/RELEASE-README.md)**：实验性十合一（含 `photo_crop`，`Z50II-C103-combo.zplugin` `131,442 B`）。
@@ -77,8 +79,8 @@
    - 将 Z50II 连接至 ZFlashKit。
    - 若相机此前刷过任何补丁，**务必先点击 `Revert`**，等待还原完成并确认插件状态为空（`empty`）。
 4. **刷入 `.zplugin`**：
-   - 选择最新版 `Z50II-C103-combo.zplugin`（九合一全功能版）。
-   - 建议先核对 [`releases/v1.12.2-c103/SHA256SUMS.txt`](releases/v1.12.2-c103/SHA256SUMS.txt) 中的 SHA-256 校验值。
+   - 本 Fork 选择 `releases/z50ii-c103-slim/Z50II-C103-slim.zplugin`（精简插件套件，本 Fork 最新）；也可以选择上游 `releases/v1.12.2-c103/Z50II-C103-combo.zplugin`（九合一全功能版）。
+   - 建议先核对对应 `SHA256SUMS.txt` 中的 SHA-256 校验值。
    - 在 ZFlashKit 中刷入并等待回读校验 100% 通过。
 5. **拔线重启验收**：
    - 关闭相机，**拔掉 USB 数据线**，重新开机。
