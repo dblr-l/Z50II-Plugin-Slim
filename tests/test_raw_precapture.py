@@ -5,7 +5,7 @@ Verifies:
   0. Combo build (gate + fwver + shutter_sound + raw_precapture): pure-RO (.data=0, .bss=0),
      13 hooks (2 call_tail + 11 direct_bl), 13 .data patches (Photo 0x01A->0x0BC + Camera
      Sounds 0x2D3->0x2D5 + Firmware Version 0x2EB), clean zplugin replay.
-  1. Default ON on fresh 0x0F0B and when 0x0F0B already holds shutter_sound settings (zero bit clash).
+  1. Default OFF on fresh 0x0F0B and when 0x0F0B already holds shutter_sound settings (zero bit clash).
   2. mark wrapper (C15=6 & C30=3): sets M+0x28c=1 during STOCK_MARK, restores 3 on return,
      preserves caller registers and returns STOCK_MARK's x0.
   3. mark passthrough on non-C15/C30 modes (0, 5) and when toggled OFF via native menu.
@@ -230,17 +230,19 @@ def main() -> int:
 
         uc, stubs, call = _make_uc(elf_bytes)
 
-        # PASS 1: Default ON on fresh 0x0F0B AND with pre-existing shutter_sound bits
+        # PASS 1: Default OFF on fresh 0x0F0B AND with pre-existing shutter_sound bits
         _init_gate_active(uc, syms, call)
-        assert call(syms["z502_raw_precap_menu_get"]) == 1
+        assert call(syms["z502_raw_precap_menu_get"]) == 0
         # Simulate pre-existing shutter_sound Pro Word1 (mode=17, cfg=1, vol=2 -> bits 2..10 set, bits 11..12 = 0)
         call(syms["z502_persist_set_field"], 2, 0x3, 17 & 0x3)
         call(syms["z502_persist_set_field"], 5, 0x7, (17 >> 2) & 0x7)
         call(syms["z502_persist_set_field"], 4, 0x1, 1)
         call(syms["z502_persist_set_field"], 8, 0x7, 2)
         _init_gate_active(uc, syms, call)  # warm boot wipes RAM state
-        assert call(syms["z502_raw_precap_menu_get"]) == 1, "existing shutter_sound Word1 must default precap ON"
-        print("PASS 1: default ON from fresh & pre-existing shutter_sound Word1")
+        assert call(syms["z502_raw_precap_menu_get"]) == 0, "existing shutter_sound Word1 must default precap OFF"
+        call(syms["z502_raw_precap_menu_pick"], 1)  # later RAW path tests need the feature ON
+        assert call(syms["z502_raw_precap_menu_get"]) == 1
+        print("PASS 1: default OFF from fresh & pre-existing shutter_sound Word1")
 
         # PASS 2: mark wrapper on C15 (6) and C30 (3)
         for mode_name, mode_val in (("C15", 6), ("C30", 3)):

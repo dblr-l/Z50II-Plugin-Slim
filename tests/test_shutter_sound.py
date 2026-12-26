@@ -3,13 +3,13 @@ r"""Unicorn tests for Z50II C1.03 static shutter_sound + Named SD Card WAV direc
 
 Verifies:
   0. Pure-RO payload (.data == 0, .bss == 0) and clean zplugin replay.
-  1. Cold boot default Leica M: one-time heap_alloc + 64B alignment, all 8 dynamic
-     slots redirected, 0x220A=1 / 0x02001BBA=0 / vol=5, CRC32 & gate aux0/aux1 match.
+  1. Cold boot default Stock (Normal): no custom PCM, stock slots and silent
+     electronic shutter controls stay untouched; picking Z8 A then redirects slots.
   2. Silent mode (0x06001BB2=1) suppresses 0x220A to 0 and restores it when silent=0.
   3. Late Audio Manager slot revert is detected and re-applied within VERIFY_DIV ticks.
   4. Hotkey cycle (AE-L + REC without half-press): ignores when half-pressed, cycles
-     1->2(DSLR)->3(Film)->0(Stock) when no SD WAVs scanned, full stock restore on 0.
-  5. Warm-resume boot_clear wipes 0xC0..0xC3 (204 B) and reloads persisted Film (mode 3).
+     1->2(Leica)->0(Stock) when no SD WAVs scanned, full stock restore on 0.
+  5. Warm-resume boot_clear wipes 0xC0..0xC3 (204 B) and reloads persisted Leica (mode 2).
   6. Fail-closed when heap_alloc returns NULL (both pool 0 and pool 1).
   7. Named SD WAVs in A:\CUSTOM_SOUND: ignores ._ AppleDouble & folders, sorts alphabetically,
      exposes exact display/short labels ("Hasselblad", "M11"), bit-exact 48kHz stereo load
@@ -42,21 +42,24 @@ DIR_OPEN_VA = 0x402E5F4C
 DIR_NEXT_VA = 0x402E5FFC
 DIR_CLOSE_VA = 0x402E604C
 SOUND_PLAY_VA = 0x40E2CC14
+UI_LANGUAGE_VA = 0x40336F60
 SLOTS_VA = 0x0A03A20360
 VOL_VA = 0x0A03A20254
 EN_VA = 0x0A03E7CD88
 TYPE_VA = 0x0A03E70D28
 SILENT_VA = 0x0A03E70D08
+HSFC_VA = 0x0A03CE7A48
+CAT_VA = 0x0A03CE79FC  # release-mode category: 0=single, 1=continuous incl. C15/C30, 4=self-timer
+DRIVE_VA = 0x0A03E64E48  # setting 0x06000502 live release-mode group; 3=C15/C30
 WORD1_VA = 0x0A03E6A1C4
 KEYS_VA = 0x0A0334166C
 ANCHOR_VA = 0x0A0340BF60
 STATE_VA = 0x0A0340BF28
-PCM_BYTES = 7712
+PCM_BYTES = 14400
 PCM_OFFSET = 0x2700  # __builtin_offsetof(z502_shutter_ram_t, custom_pcm)
 
+CRC_Z8A = 0xF4544546
 CRC_LEICA = 0xFEE20C85
-CRC_DSLR = 0x73C872A0
-CRC_FILM = 0x40F2D2DC
 
 STOCK_SLOT7_PTR = 0x0A1BC60F54
 STOCK_SLOT7_LEN = 4800
@@ -102,6 +105,7 @@ def make_env(candidate: bytes, manifest: dict, *, alloc_returns: list[int] | Non
     pkg = builder.firmware_package()
     base = int(pkg["eg"]["base_va"], 16)
     cave_va = int(pkg["layout"]["cave_va"], 16)
+    cave_bytes = int(pkg["layout"]["cave_bytes"])
     hook = next(h for h in manifest["hooks"] if h["fn"] == "z502_gate_periodic_entry")
     wrapper_va = int(hook["wrapper_va"], 16)
     orig_va = int(hook["orig_target"], 16)
@@ -111,11 +115,11 @@ def make_env(candidate: bytes, manifest: dict, *, alloc_returns: list[int] | Non
     syms = {k: int(v, 16) for k, v in manifest["runtime"]["symbols"].items()}
 
     uc = Uc(UC_ARCH_ARM64, UC_MODE_ARM)
-    uc.mem_map(cave_va, 0x10000)
-    uc.mem_write(cave_va, candidate[cave_va - base:cave_va - base + 0x10000])
+    uc.mem_map(cave_va, cave_bytes)
+    uc.mem_write(cave_va, candidate[cave_va - base:cave_va - base + cave_bytes])
     mapped_code: set[int] = set()
     for a in (orig_va, boot_orig_va, HEAP_ALLOC_VA, FILE_OPEN_VA, FILE_READ_VA, FILE_CLOSE_VA,
-              DIR_OPEN_VA, DIR_NEXT_VA, DIR_CLOSE_VA, SOUND_PLAY_VA):
+              DIR_OPEN_VA, DIR_NEXT_VA, DIR_CLOSE_VA, SOUND_PLAY_VA, UI_LANGUAGE_VA):
         page = a & ~0xFFF
         if page not in mapped_code:
             uc.mem_map(page, 0x1000)
@@ -128,7 +132,7 @@ def make_env(candidate: bytes, manifest: dict, *, alloc_returns: list[int] | Non
     for page in sorted({
         STATE_VA & ~0xFFF, SLOTS_VA & ~0xFFF, VOL_VA & ~0xFFF,
         EN_VA & ~0xFFF, TYPE_VA & ~0xFFF, SILENT_VA & ~0xFFF,
-        WORD1_VA & ~0xFFF, KEYS_VA & ~0xFFF,
+        HSFC_VA & ~0xFFF, CAT_VA & ~0xFFF, DRIVE_VA & ~0xFFF, WORD1_VA & ~0xFFF, KEYS_VA & ~0xFFF,
     }):
         uc.mem_map(page, 0x1000)
 
@@ -140,6 +144,9 @@ def make_env(candidate: bytes, manifest: dict, *, alloc_returns: list[int] | Non
     uc.mem_write(EN_VA, struct.pack("<I", 0))
     uc.mem_write(TYPE_VA, struct.pack("<I", 2))
     uc.mem_write(SILENT_VA, struct.pack("<I", 0))
+    uc.mem_write(HSFC_VA, struct.pack("<I", 6))  # C15 electronic, custom click allowed
+    uc.mem_write(CAT_VA, struct.pack("<I", 1))  # continuous release category defaults to C15 for tests
+    uc.mem_write(DRIVE_VA, struct.pack("<I", 0))  # old disproven group setting; verify it no longer affects click
     uc.mem_write(VOL_VA, struct.pack("<I", 0))
     uc.mem_write(WORD1_VA, struct.pack("<I", word1_init))
     uc.mem_write(KEYS_VA, struct.pack("<III", 0x00020000, 0, 0))
@@ -215,6 +222,8 @@ def make_env(candidate: bytes, manifest: dict, *, alloc_returns: list[int] | Non
             u.reg_write(R.UC_ARM64_REG_X0, 0)
         elif addr == SOUND_PLAY_VA:
             previews.append((u.reg_read(R.UC_ARM64_REG_X0) & 0xFFFFFFFF, u.reg_read(R.UC_ARM64_REG_X1)))
+            u.reg_write(R.UC_ARM64_REG_X0, 1)
+        elif addr == UI_LANGUAGE_VA:
             u.reg_write(R.UC_ARM64_REG_X0, 1)
 
     uc.hook_add(UC_HOOK_CODE, on_code)
@@ -292,24 +301,50 @@ def main() -> int:
         candidate = zplugin.replay(zbytes, stock)
     print(f"PASS 0: build + pure-RO (.data=0) + zplugin replay ({len(zbytes)} B)")
 
-    # 1. Cold boot -> default Leica M
+    # 1. Cold boot -> default Stock (Normal / 标准): electronic shutter stays silent
     env = make_env(candidate, manifest)
     env["boot_clear"]()
     env["tick"](1)
     anc = env["anchor"]()
     assert anc["magic"] == 0x5A353053 and anc["ver"] == 3 and anc["err"] == 0, anc
+    assert anc["mode"] == 0 and anc["applied"] == 0, anc
+    assert anc["ram_va"] == 0 and len(env["alloc_calls"]) == 0
+    sl = env["slots"]()
+    assert sl[6] == (STOCK_SLOT7_PTR, STOCK_SLOT7_LEN), sl[6]
+    assert all(sl[i] == (0, 0) for i in range(8) if i != 6), sl
+    assert (env["r32"](EN_VA), env["r32"](TYPE_VA), env["r32"](VOL_VA)) == (0, 2, 0)
+    print("PASS 1: cold boot default Stock, stock slots kept, electronic shutter silent")
+
+    # 1b. User picks Z8 A -> allocate PCM, redirect slots, enable electronic click
+    env["menu_pick"](1)
+    assert env["vol_get"]() == 1  # default Level 2
+    env["vol_pick"](2)  # Level 3 = unity gain, bit-exact PCM
+    env["tick"](1)
+    assert env["previews"][-1] == (6, 0), env["previews"]
+    anc = env["anchor"]()
     assert anc["ram_va"] == 0x0A17180040 and (anc["ram_va"] & 63) == 0, hex(anc["ram_va"])
     assert len(env["alloc_calls"]) == 1 and env["alloc_calls"][0][1] == 0
     pcm_va = anc["ram_va"] + PCM_OFFSET
     assert (pcm_va & 63) == 0
     assert all(p == pcm_va and l == PCM_BYTES for p, l in env["slots"]()), env["slots"]()
-    assert (env["r32"](EN_VA), env["r32"](TYPE_VA), env["r32"](VOL_VA)) == (1, 0, 5)
+    assert (env["r32"](EN_VA), env["r32"](TYPE_VA), env["r32"](VOL_VA)) == (1, 0, 3)
+    # Preview keeps controls forced briefly for async SOUND_PLAY_API, then restores in single mode
+    env["w32"](CAT_VA, 0)
+    env["w32"](HSFC_VA, 0)
+    env["tick"](2)
+    assert (env["r32"](EN_VA), env["r32"](TYPE_VA), env["r32"](VOL_VA)) == (1, 0, 3)
+    env["tick"](3)
+    assert (env["r32"](EN_VA), env["r32"](TYPE_VA), env["r32"](VOL_VA)) == (0, 2, 0)
+    env["w32"](CAT_VA, 1)
+    env["w32"](HSFC_VA, 6)
+    env["tick"](1)
+    assert (env["r32"](EN_VA), env["r32"](TYPE_VA), env["r32"](VOL_VA)) == (1, 0, 3)
     pcm_crc = zlib.crc32(bytes(env["uc"].mem_read(pcm_va, PCM_BYTES))) & 0xFFFFFFFF
-    assert pcm_crc == CRC_LEICA, hex(pcm_crc)
+    assert pcm_crc == CRC_Z8A, hex(pcm_crc)
     aux0, aux1 = env["gate_aux"]()
     assert aux0 == (1 | (1 << 4) | (0xFF << 8) | (1 << 16)), hex(aux0)
-    assert aux1 == CRC_LEICA, hex(aux1)
-    print("PASS 1: cold boot -> 1x heap_alloc (64B aligned), 8 slots redirected, Leica M active, controls synced")
+    assert aux1 == CRC_Z8A, hex(aux1)
+    print("PASS 1b: pick Z8 A -> 1x heap_alloc (64B aligned), 8 slots redirected, controls synced")
 
     # 2. Silent mode suppresses 0x220A and recovers when Silent OFF
     env["w32"](SILENT_VA, 1)
@@ -317,8 +352,48 @@ def main() -> int:
     assert env["r32"](EN_VA) == 0
     env["w32"](SILENT_VA, 0)
     env["tick"](5)
-    assert env["r32"](EN_VA) == 1 and env["r32"](VOL_VA) == 5
+    assert env["r32"](EN_VA) == 1 and env["r32"](VOL_VA) == 3
     print("PASS 2: Silent mode respected (0x220A=0 when silent, restored to 1 when silent off)")
+
+    # 2b. Electronic click requires release category continuous AND HSFC C15/C30
+    env["w32"](CAT_VA, 0)
+    env["w32"](HSFC_VA, 0)
+    env["tick"](2)
+    assert (env["r32"](EN_VA), env["r32"](TYPE_VA), env["r32"](VOL_VA)) == (0, 2, 0)
+    env["w32"](CAT_VA, 1)  # continuous category, but normal continuous modes are not C15/C30
+    for hsfc in (0, 1, 2):
+        env["w32"](HSFC_VA, hsfc)
+        env["tick"](2)
+        assert (env["r32"](EN_VA), env["r32"](TYPE_VA), env["r32"](VOL_VA)) == (0, 2, 0)
+    env["w32"](HSFC_VA, 6)  # C15
+    env["tick"](2)
+    assert (env["r32"](EN_VA), env["r32"](TYPE_VA), env["r32"](VOL_VA)) == (1, 0, 3)
+    env["w32"](HSFC_VA, 3)  # C30
+    env["tick"](2)
+    assert (env["r32"](EN_VA), env["r32"](TYPE_VA), env["r32"](VOL_VA)) == (1, 0, 3)
+    env["w32"](CAT_VA, 0)  # single frame with stale HSFC=3 must stay mechanical
+    env["tick"](2)
+    assert (env["r32"](EN_VA), env["r32"](TYPE_VA), env["r32"](VOL_VA)) == (0, 2, 0)
+    env["w32"](HSFC_VA, 6)  # single frame with stale HSFC=6 must stay mechanical
+    env["tick"](2)
+    assert (env["r32"](EN_VA), env["r32"](TYPE_VA), env["r32"](VOL_VA)) == (0, 2, 0)
+    env["w32"](CAT_VA, 4)  # self-timer with stale HSFC=3/6 must stay mechanical
+    env["w32"](HSFC_VA, 3)
+    env["tick"](2)
+    assert (env["r32"](EN_VA), env["r32"](TYPE_VA), env["r32"](VOL_VA)) == (0, 2, 0)
+    env["w32"](HSFC_VA, 6)
+    env["tick"](2)
+    assert (env["r32"](EN_VA), env["r32"](TYPE_VA), env["r32"](VOL_VA)) == (0, 2, 0)
+    env["w32"](DRIVE_VA, 3)  # disproven group setting must not override category
+    env["w32"](CAT_VA, 0)
+    env["tick"](2)
+    assert (env["r32"](EN_VA), env["r32"](TYPE_VA), env["r32"](VOL_VA)) == (0, 2, 0)
+    env["w32"](DRIVE_VA, 0)
+    env["w32"](CAT_VA, 1)
+    env["w32"](HSFC_VA, 6)
+    env["tick"](2)
+    assert (env["r32"](EN_VA), env["r32"](TYPE_VA), env["r32"](VOL_VA)) == (1, 0, 3)
+    print("PASS 2b: C15/C30 electronic click gated by release category; single/self-timer stale HSFC muted")
 
     # 3. Late Audio Manager overwrite of slot 6 -> auto re-applied within 5 ticks
     env["uc"].mem_write(SLOTS_VA + 0x60, struct.pack("<QII", STOCK_SLOT7_PTR, STOCK_SLOT7_LEN, 0))
@@ -328,24 +403,18 @@ def main() -> int:
     assert all(p == pcm_va and l == PCM_BYTES for p, l in env["slots"]())
     print("PASS 3: late slot revert automatically detected and re-applied")
 
-    # 4. Hotkey cycle (no SD WAVs -> cycles 1->2(DSLR)->3(Film)->0(Stock))
+    # 4. Hotkey cycle (no SD WAVs -> cycles 1->2(Leica)->0(Stock))
     env["set_keys"](0x80002000, 0x00002000)
     env["tick"](6)
     assert env["anchor"]()["applied"] == 1
 
     env["set_keys"](0x00002000, 0x00002000)
     env["tick"](4)
-    assert env["anchor"]()["applied"] == 2 and env["gate_aux"]()[1] == CRC_DSLR
+    assert env["anchor"]()["applied"] == 2 and env["gate_aux"]()[1] == CRC_LEICA
     assert (env["r32"](WORD1_VA) & 0xFF) == 0x01
     env["tick"](4)
     assert env["anchor"]()["applied"] == 2
-
-    env["set_keys"](0x00020000, 0)
-    env["tick"](1)
-    env["set_keys"](0x00002000, 0x00002000)
-    env["tick"](4)
-    assert env["anchor"]()["applied"] == 3 and env["gate_aux"]()[1] == CRC_FILM
-    saved_word1_film = env["r32"](WORD1_VA)
+    saved_word1_leica = env["r32"](WORD1_VA)
 
     env["set_keys"](0x00020000, 0)
     env["tick"](1)
@@ -356,21 +425,23 @@ def main() -> int:
     assert sl[6] == (STOCK_SLOT7_PTR, STOCK_SLOT7_LEN), sl[6]
     assert all(sl[i] == (0, 0) for i in range(8) if i != 6), sl
     assert (env["r32"](EN_VA), env["r32"](TYPE_VA), env["r32"](VOL_VA)) == (0, 2, 0)
-    print("PASS 4: hotkey cycle (half-press guard, latch, DSLR->Film->Stock full restore, 0x0F0B persist)")
+    print("PASS 4: hotkey cycle (half-press guard, latch, Leica->Stock full restore, 0x0F0B persist)")
 
-    # 5. Warm-resume boot_clear wipes 0xC0..0xC3 (204 B) & reloads persisted Film (mode 3)
-    env["w32"](WORD1_VA, saved_word1_film)
+    # 5. Warm-resume boot_clear wipes 0xC0..0xC3 (204 B) & reloads persisted Leica (mode 2)
+    env["w32"](WORD1_VA, saved_word1_leica)
     env["set_keys"](0x00020000, 0)
     env["boot_clear"]()
     assert bytes(env["uc"].mem_read(STATE_VA, 204)) == b"\x00" * 204
     env["tick"](1)
-    assert env["anchor"]()["applied"] == 3 and env["gate_aux"]()[1] == CRC_FILM
+    assert env["anchor"]()["applied"] == 2 and env["gate_aux"]()[1] == CRC_LEICA
     assert env["anchor"]()["ram_va"] == 0x0A171D0040
-    print("PASS 5: boot_clear wipes 204 B (0xC0..0xC3) -> warm resume reloads persisted Film preset")
+    print("PASS 5: boot_clear wipes 204 B (0xC0..0xC3) -> warm resume reloads persisted Leica preset")
 
     # 6. Fail-closed on heap_alloc == NULL (both pool 0 and pool 1)
     env_oom = make_env(candidate, manifest, alloc_returns=[0, 0])
     env_oom["boot_clear"]()
+    env_oom["tick"](1)
+    env_oom["menu_pick"](1)  # Stock default does not allocate; custom Z8 A does
     env_oom["tick"](1)
     anc_oom = env_oom["anchor"]()
     assert anc_oom["err"] == 1 and anc_oom["applied"] == 0 and anc_oom["ram_va"] == 0
@@ -400,16 +471,17 @@ def main() -> int:
     )
     env_sd["boot_clear"]()
     env_sd["tick"](1)
+    env_sd["vol_pick"](2)  # Level 3 = unity gain, bit-exact PCM
     env_sd["menu_open"]()
-    assert env_sd["menu_count"]() == 6
-    assert env_sd["menu_opt"](4) == "Hasselblad" and env_sd["menu_opt"](5) == "M11"
-    env_sd["menu_pick"](4)  # pick Hasselblad
-    assert env_sd["menu_short"](4) == "Hasselbla"
-    env_sd["menu_pick"](5)  # pick M11 (mode 5)
-    assert env_sd["menu_short"](5) == "M11"
+    assert env_sd["menu_count"]() == 5
+    assert env_sd["menu_opt"](3) == "Hasselblad" and env_sd["menu_opt"](4) == "M11"
+    env_sd["menu_pick"](3)  # pick Hasselblad
+    assert env_sd["menu_short"](3) == "Hasselbla"
+    env_sd["menu_pick"](4)  # pick M11 (mode 4)
+    assert env_sd["menu_short"](4) == "M11"
     env_sd["tick"](1)
     anc_sd = env_sd["anchor"]()
-    assert anc_sd["mode"] == 5 and anc_sd["applied"] == 5 and anc_sd["sd_status"] == 2
+    assert anc_sd["mode"] == 4 and anc_sd["applied"] == 4 and anc_sd["sd_status"] == 2
     assert env_sd["open_dirs"] == {} and env_sd["open_fds"] == {}
     sd_pcm_va = anc_sd["ram_va"] + PCM_OFFSET
     expected_len = ((len(stereo_pcm) + 191) // 192) * 192  # 2400 -> 2496
@@ -423,7 +495,7 @@ def main() -> int:
     env_sd["tick"](20)
     assert len(env_sd["io_log"]) == io_before, "steady-state tick must do ZERO SD I/O"
 
-    # Warm boot preserves mode 5 (4-bit persist), defers SD I/O by 1.0 s (10 ticks)
+    # Warm boot preserves mode 4, defers SD I/O by 1.0 s (10 ticks)
     # for zero startup hitch, then auto-reloads M11 on tick 11!
     saved_w1 = env_sd["r32"](WORD1_VA)
     env_sd["boot_clear"]()
@@ -432,8 +504,8 @@ def main() -> int:
     env_sd["tick"](10)
     assert len(env_sd["io_log"]) == io_boot, "first 10 boot ticks must defer SD scan"
     env_sd["tick"](1)
-    assert env_sd["anchor"]()["mode"] == 5 and env_sd["anchor"]()["applied"] == 5
-    assert env_sd["menu_opt"](5) == "M11"
+    assert env_sd["anchor"]()["mode"] == 4 and env_sd["anchor"]()["applied"] == 4
+    assert env_sd["menu_opt"](4) == "M11"
     print("PASS 7: A:\\CUSTOM_SOUND named scan ('Hasselblad','M11'), 192B DMA align, zero tick I/O, 1s deferred boot SD reload")
 
     # 8. Fallback to SD root A:\ with 48 kHz MONO WAV -> stereo L=R
@@ -446,12 +518,13 @@ def main() -> int:
     )
     env_mono["boot_clear"]()
     env_mono["tick"](1)
+    env_mono["vol_pick"](2)  # Level 3 = unity gain, bit-exact PCM
     env_mono["menu_open"]()
-    assert env_mono["menu_count"]() == 5 and env_mono["menu_opt"](4) == "F3_Click"
-    env_mono["menu_pick"](4)
+    assert env_mono["menu_count"]() == 4 and env_mono["menu_opt"](3) == "F3_Click"
+    env_mono["menu_pick"](3)
     env_mono["tick"](1)
     anc_m = env_mono["anchor"]()
-    assert anc_m["applied"] == 4 and anc_m["sd_status"] == 2
+    assert anc_m["applied"] == 3 and anc_m["sd_status"] == 2
     expected_stereo = b"".join(struct.pack("<hh", s, s) for s in mono_samples)
     m_va = anc_m["ram_va"] + PCM_OFFSET
     assert bytes(env_mono["uc"].mem_read(m_va, len(expected_stereo))) == expected_stereo
@@ -469,9 +542,9 @@ def main() -> int:
     env_rs["boot_clear"]()
     env_rs["tick"](1)
     env_rs["menu_open"]()
-    env_rs["menu_pick"](4)
+    env_rs["menu_pick"](3)
     env_rs["tick"](1)
-    assert env_rs["anchor"]()["applied"] == 4 and env_rs["anchor"]()["sd_status"] == 2
+    assert env_rs["anchor"]()["applied"] == 3 and env_rs["anchor"]()["sd_status"] == 2
     out_len = env_rs["slots"]()[6][1]
     assert (out_len % 192) == 0 and 1920 <= out_len <= 2112
     print(f"PASS 9: 44.1kHz stereo WAV linearly resampled to 48kHz ({out_len} B, 192B aligned)")
@@ -485,39 +558,46 @@ def main() -> int:
     env_err["boot_clear"]()
     env_err["tick"](1)
     env_err["menu_open"]()
-    env_err["menu_pick"](4)
+    env_err["menu_pick"](3)
     env_err["tick"](1)
-    assert env_err["anchor"]()["sd_status"] == 4 and env_err["menu_short"](4) == "WAV Err"
+    assert env_err["anchor"]()["sd_status"] == 4 and env_err["menu_short"](3) == "Error"
     assert env_err["anchor"]()["applied"] == 0
     io_after = len(env_err["io_log"])
     env_err["tick"](25)
     assert len(env_err["io_log"]) == io_after, "corrupt WAV must NEVER spam background retries"
     print("PASS 10: corrupt WAV -> 'WAV Err' fail-closed Stock restore + zero retry spam")
 
-    # 11. Independent Shutter Volume (1..5) + live preview (suppressed in Silent mode) + warm-boot persist
+    # 11. Independent Electronic shutter volume (1..3) + live preview (suppressed in Silent mode) + warm-boot persist
     env_vol = make_env(candidate, manifest, word1_init=0x00000003)
     env_vol["boot_clear"]()
     env_vol["tick"](1)
-    assert env_vol["vol_get"]() == 4 and env_vol["r32"](VOL_VA) == 5  # default Level 5
+    env_vol["menu_pick"](1)  # apply Z8 A so volume scaling has active PCM
+    env_vol["tick"](1)
+    assert env_vol["vol_get"]() == 1 and env_vol["r32"](VOL_VA) == 3  # default Level 2
+    pcm_va_vol = env_vol["anchor"]()["ram_va"] + PCM_OFFSET
+    pcm_l2 = bytes(env_vol["uc"].mem_read(pcm_va_vol, 64))
+    nprev = len(env_vol["previews"])
     env_vol["vol_pick"](2)  # Level 3 (idx 2)
     env_vol["tick"](1)
     assert env_vol["vol_get"]() == 2 and env_vol["r32"](VOL_VA) == 3
-    assert env_vol["previews"] == [(6, 0)]
+    pcm_l3 = bytes(env_vol["uc"].mem_read(pcm_va_vol, 64))
+    assert pcm_l2 != pcm_l3, "Level 3 must scale PCM above Level 2"
+    assert len(env_vol["previews"]) == nprev + 1 and env_vol["previews"][-1] == (6, 0)
     # Silent mode ON suppresses preview play
     env_vol["w32"](SILENT_VA, 1)
     env_vol["vol_pick"](0)  # Level 1
     env_vol["tick"](1)
-    assert len(env_vol["previews"]) == 1, "Silent mode ON must suppress preview"
+    assert len(env_vol["previews"]) == nprev + 1, "Silent mode ON must suppress preview"
     saved_w1_vol = env_vol["r32"](WORD1_VA)
     assert (saved_w1_vol & 0xFF) == 0x03
     env_vol["boot_clear"]()
     env_vol["w32"](WORD1_VA, saved_w1_vol)
     env_vol["w32"](SILENT_VA, 0)
     env_vol["tick"](1)
-    assert env_vol["vol_get"]() == 0 and env_vol["r32"](VOL_VA) == 1
-    print("PASS 11: Shutter Volume Level 1..5 + live preview (Silent-aware) + 0x0F0B warm-boot persist")
+    assert env_vol["vol_get"]() == 0 and env_vol["r32"](VOL_VA) == 3
+    print("PASS 11: Electronic shutter volume Level 1..3 + live preview (Silent-aware) + 0x0F0B warm-boot persist")
 
-    # 12. 14 named SD WAVs (bank1 1..5 + bank2 6..14 auto-visible + mode 17 warm-boot persist!)
+    # 12. 14 named SD WAVs (bank1 1..5 + bank2 6..14 auto-visible + mode 16 warm-boot persist!)
     wav14_dirs = {"A:\\CUSTOM_SOUND": [(f"Snd{i:02d}.wav", False) for i in range(1, 15)]}
     wav14_files = {
         f"A:\\CUSTOM_SOUND\\Snd{i:02d}.wav": build_wav(
@@ -529,21 +609,21 @@ def main() -> int:
     env_14["boot_clear"]()
     env_14["tick"](1)
     assert env_14["sd2_vis"]() == 1
-    assert env_14["menu_count"]() == 9 and env_14["sd2_count"]() == 9
-    assert env_14["menu_opt"](8) == "Snd05" and env_14["sd2_opt"](0) == "Snd06" and env_14["sd2_opt"](8) == "Snd14"
-    env_14["sd2_pick"](8)  # picks Snd14 (mode 17!)
+    assert env_14["menu_count"]() == 8 and env_14["sd2_count"]() == 9
+    assert env_14["menu_opt"](7) == "Snd05" and env_14["sd2_opt"](0) == "Snd06" and env_14["sd2_opt"](8) == "Snd14"
+    env_14["sd2_pick"](8)  # picks Snd14 (mode 16!)
     env_14["tick"](1)
-    assert env_14["anchor"]()["mode"] == 17 and env_14["anchor"]()["applied"] == 17
+    assert env_14["anchor"]()["mode"] == 16 and env_14["anchor"]()["applied"] == 16
     assert env_14["menu_short"](0) == "Snd14" and env_14["sd2_short"](8) == "Snd14"
     assert env_14["previews"] == [(6, 0)]
-    # Warm-boot preserves 5-bit mode 17 (Snd14) & stock low byte 0x09!
+    # Warm-boot preserves 5-bit mode 16 (Snd14) & stock low byte 0x09!
     saved_w1_14 = env_14["r32"](WORD1_VA)
     assert (saved_w1_14 & 0xFF) == 0x09
     env_14["boot_clear"]()
     env_14["w32"](WORD1_VA, saved_w1_14)
     env_14["tick"](11)
-    assert env_14["anchor"]()["mode"] == 17 and env_14["anchor"]()["applied"] == 17
-    print("PASS 12: 14 named SD WAVs (Snd01..Snd14) + auto-visible bank2 + 5-bit mode 17 warm-boot persist")
+    assert env_14["anchor"]()["mode"] == 16 and env_14["anchor"]()["applied"] == 16
+    print("PASS 12: 14 named SD WAVs (Snd01..Snd14) + auto-visible bank2 + 5-bit mode 16 warm-boot persist")
 
     print("SHUTTER SOUND UNICORN OK")
     return 0

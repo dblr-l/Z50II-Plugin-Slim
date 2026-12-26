@@ -44,9 +44,14 @@ def test_target_consistency() -> None:
     assert int(defs["FW_RAW_PRECAP_STATE_VA"].rstrip("ULL"), 16) == sym.FW_DATA.RAW_PRECAP_STATE_VA
     assert int(defs["FW_RAW_PRECAP_STATE_SIZE"].rstrip("u")) == sym.FW_DATA.RAW_PRECAP_STATE_SIZE
     assert int(defs["FW_HSFC_MODE_VA"].rstrip("ULL"), 16) == sym.FW_DATA.HSFC_MODE_VA
+    assert int(defs["FW_DRIVE_CATEGORY_VA"].rstrip("ULL"), 16) == sym.FW_DATA.DRIVE_CATEGORY_VA
+    assert int(defs["FW_DRIVE_CATEGORY_CONTINUOUS"].rstrip("u")) == sym.FW_DATA.DRIVE_CATEGORY_CONTINUOUS
+    assert int(defs["FW_PROP_DRIVE_GROUP_VA"].rstrip("ULL"), 16) == sym.FW_DATA.PROP_DRIVE_GROUP_VA
+    assert int(defs["FW_DRIVE_GROUP_C15C30"].rstrip("u")) == sym.FW_DATA.DRIVE_GROUP_C15C30
     assert int(defs["FW_BATT_MV_VA"].rstrip("ULL"), 16) == sym.FW_DATA.BATT_MV_VA
     assert int(defs["FW_HUD_BG_THEME_VA"].rstrip("ULL"), 16) == sym.FW_DATA.HUD_BG_THEME_VA
     assert int(defs["FW_HUD_WARM_MODE_VA"].rstrip("ULL"), 16) == sym.FW_DATA.HUD_WARM_MODE_VA
+    assert int(defs["FW_HUD_VIEW_TABLE_VA"].rstrip("ULL"), 16) == sym.FW_DATA.HUD_VIEW_TABLE_VA
     assert int(defs["FW_BATT_STATE_TEXT_SLOT"].rstrip("u"), 0) == sym.FW_DATA.BATT_STATE_TEXT_SLOT
     assert int(defs["FW_BATT_HUD_TEXT_SLOT"].rstrip("u"), 0) == sym.FW_DATA.BATT_HUD_TEXT_SLOT
     for c_name, py_name in (

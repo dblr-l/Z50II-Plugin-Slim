@@ -35,12 +35,15 @@
 
 #define FW_RAW_PRECAP_STATE_VA    0x0A0340BFD8ULL /* 24B z502_raw_precap_state_t in spare slot 0xC3 */
 #define FW_RAW_PRECAP_STATE_SIZE  24u
-#define FW_HSFC_MODE_VA           0x0A03CE7A48ULL /* u32 HSFC+ mode (6=C15, 3=C30) */
+#define FW_HSFC_MODE_VA           0x0A03CE7A48ULL /* u32 HSFC+ mode (6=C15, 3=C30, 5=C60/4=C120 firmware leftovers) */
+#define FW_DRIVE_CATEGORY_VA      0x0A03CE79FCULL /* u32 release-mode category (0=single, 1=continuous incl. C15/C30, 4=self-timer) */
+#define FW_DRIVE_CATEGORY_CONTINUOUS 1u           /* FW_DRIVE_CATEGORY_VA value for continuous release modes */
 
 #define FW_BATT_MV_VA             0x0A03CAF3ECULL /* u32 live battery voltage (mV) */
 #define FW_LV_INFO_BASE_VA        0x0A03413BB8ULL /* Live View shooting info (+0x58 focal, +0x316/0x318 alt focal, +0x320 focus dist mm, +0x3C1 inf) */
 #define FW_HUD_BG_THEME_VA        0x0A034145D9ULL /* u8 display mode/theme (0=LCD, 1=EVF, 2=Info light) */
 #define FW_HUD_WARM_MODE_VA       0x0A03413D3BULL /* u8 warm/night display mode (1=warm) */
+#define FW_HUD_VIEW_TABLE_VA      0x429AE658ULL   /* u64 HUD view entries; entry+8 -> items (stride 0x50) */
 #define FW_BATT_STATE_TEXT_SLOT   0x12Au          /* TEXT_INIT slot 298 (51B buf for smoothing state) */
 #define FW_BATT_HUD_TEXT_SLOT     0x12Bu          /* TEXT_INIT slot 299 (HUD battery text slot) */
 #define FW_FWVER_BADGE_TEXT_SLOT  294u            /* TEXT_INIT slot 294 (0x2EB [CF] badge; zero menu overlap) */
@@ -62,12 +65,17 @@
 #define FW_PROP_SHUTTER_EN_VA     0x0A03E7CD88ULL /* setting 0x220A */
 #define FW_PROP_SHUTTER_TYPE_VA   0x0A03E70D28ULL /* setting 0x02001BBA */
 #define FW_PROP_SILENT_VA         0x0A03E70D08ULL /* setting 0x06001BB2 */
+#define FW_PROP_D6_SHUTTER_VA     0x0A03E6B368ULL /* setting 0x06001526 d6 shutter type */
+#define FW_PROP_ES_MODE_VA        0x0A03E6506CULL /* setting 0x0600058B electronic shutter mode */
+#define FW_PROP_DRIVE_GROUP_VA    0x0A03E64E48ULL /* setting 0x06000502 live release-mode group; 3=C15/C30 */
+#define FW_DRIVE_GROUP_C15C30     3u              /* 0x06000502 value for C15/C30 electronic burst */
 #define FW_PROP_SOUND_FLAGS_VA    0x0A03E7D18CULL /* setting 0x2505 */
 #define FW_PROP_06001B63_VA       0x0A03E70780ULL
 
 #define FW_PERSIST_WORD1_CAND_VA  0x0A03E6A1C4ULL /* item 0x0F0B (1 B in u32 cell) */
 #define FW_PERSIST_WORD2_CAND_VA  0x0A03E6A218ULL /* item 0x0F20 (1 B in u32 cell) */
 #define FW_PERSIST_WORD3_CAND_VA  0x0A03E6A248ULL /* item 0x0F2C (1 B in u32 cell) */
+#define FW_PERSIST_WORD4_CAND_VA  0x0A03E6A3D4ULL /* item 0x0F4B (1 B in u32 cell) */
 
 /* ---- EXPEED 7 IPU subject-detection model pool (PCNNP), byte-verified C1.03 ---- */
 #define FW_AI_MODELS_STATE_VA     0x0A0340BFF0ULL /* u32 sync word: last 4 B of slot 0xC3 (boot-cleared) */

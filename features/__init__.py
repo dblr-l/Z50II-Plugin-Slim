@@ -17,6 +17,7 @@ from .core.persist_probe.feature import PersistProbeFeature
 from .display.battery_pct.feature import BatteryPctFeature
 from .display.frame_guides.feature import FrameGuidesFeature
 from .display.lens_hud.feature import LensHudFeature
+from .photo.force_es.feature import ForceEsFeature
 from .photo.photo_crop.feature import PhotoCropFeature
 from .photo.raw_precapture.feature import RawPrecaptureFeature
 from .ui.fwver.feature import FwVerFeature
@@ -29,6 +30,7 @@ ALL_FEATURES: tuple[type[Feature], ...] = (
     FwVerFeature,
     LoaderFeature,
     ShutterSoundFeature,
+    ForceEsFeature,
     RawPrecaptureFeature,
     PhotoCropFeature,
     BatteryPctFeature,
@@ -61,6 +63,9 @@ PRESETS: dict[str, tuple[str, ...]] = {
     "gyro_gcsv": ("gate", "fwver", "gyro_gcsv"),  # Hidden ICM-42605 200 Hz gyro wakeup + Gyroflow .MOV/.gcsv + Video menu (0x105) + 0x2EB badge
     "video_bitrate": ("gate", "fwver", "video_bitrate"),  # Wave5 H.265/H.264 custom bitrate scaling (0.5x..2.0x) + Video menu (0x105) + 0x2EB badge
     "combo": ("gate", "fwver", "shutter_sound", "raw_precapture", "battery_pct", "lens_hud", "frame_guides", "ai_models", "video_orient", "gyro_gcsv", "video_bitrate"),  # unified 9-in-1 build: Photo + Video + Setup + Camera Sounds + 0x2EB badge (with Shutter Count)
+    "slim": ("gate", "fwver", "shutter_sound", "raw_precapture", "battery_pct", "ai_models"),  # user slim build: shutter + RAW precap + battery HUD + AI models
+    "force_es": ("gate", "fwver", "shutter_sound", "force_es"),  # diagnostic force electronic shutter + custom electronic sound
+    "force_es_diag": ("gate", "fwver", "shutter_sound", "force_es", "raw_precapture", "battery_pct", "ai_models"),  # slim + force electronic shutter diagnostic; not part of slim
     "base": ("gate", "loader"),  # stable stage 2: validation/probe only, never executes payload
     "full": ("gate", "loader"),  # placeholder until concrete features are ported
     "loader": ("gate", "loader"),  # explicit alias for the validation-only Loader

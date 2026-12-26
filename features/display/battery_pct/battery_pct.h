@@ -10,7 +10,7 @@
 
 enum {
     Z502_BATT_MODE_PERCENT = 0u, /* default: smooth % (e.g. " 85%", "100%") */
-    Z502_BATT_MODE_VOLTAGE = 1u, /* live smoothed voltage (e.g. "7.8V") */
+    Z502_BATT_MODE_BARS = 1u,    /* five-bar OSD battery gauge (green/red fill, gray empty) */
 };
 
 typedef struct {

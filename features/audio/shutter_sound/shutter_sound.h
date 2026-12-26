@@ -7,27 +7,27 @@
 #define Z502_SHUTTER_MAGIC          0x5A353053u /* "Z50S" */
 #define Z502_SHUTTER_VERSION        3u
 
-/* Built-in presets (0..3) + up to 14 named SD card WAVs (4..17):
- *   - Primary menu row "Shutter Sound": 0..3 built-in + SD WAVs #1..#5 (modes 4..8)
- *   - Overflow menu row "SD Sounds 6-14" (auto-hidden when <=5 WAVs): SD WAVs #6..#14 (modes 9..17) */
+/* Built-in presets (0..2) + up to 14 named SD card WAVs (3..16):
+ *   - Primary menu row "Shutter Sound": 0..2 built-in + SD WAVs #1..#5 (modes 3..7)
+ *   - Overflow menu row "SD Sounds 6-14" (auto-hidden when <=5 WAVs): SD WAVs #6..#14 (modes 8..16) */
 #define Z502_SHUTTER_MODE_STOCK     0u
-#define Z502_SHUTTER_MODE_LEICA     1u
-#define Z502_SHUTTER_MODE_DSLR      2u
-#define Z502_SHUTTER_MODE_FILM      3u
-#define Z502_SHUTTER_BUILTIN_COUNT  4u
-#define Z502_SHUTTER_SD_BASE        4u
-#define Z502_SHUTTER_SD_BANK1_MAX   5u  /* modes 4..8 shown in primary "Shutter Sound" */
-#define Z502_SHUTTER_SD_BANK2_MAX   9u  /* modes 9..17 shown in "SD Sounds 6-14" */
+#define Z502_SHUTTER_MODE_Z8A       1u
+#define Z502_SHUTTER_MODE_LEICA     2u
+#define Z502_SHUTTER_BUILTIN_COUNT  3u
+#define Z502_SHUTTER_SD_BASE        3u
+#define Z502_SHUTTER_SD_BANK1_MAX   5u  /* modes 3..7 shown in primary "Shutter Sound" */
+#define Z502_SHUTTER_SD_BANK2_MAX   9u  /* modes 8..16 shown in "SD Sounds 6-14" */
 #define Z502_SHUTTER_SD_MAX_SLOTS   (Z502_SHUTTER_SD_BANK1_MAX + Z502_SHUTTER_SD_BANK2_MAX) /* 14 */
-#define Z502_SHUTTER_MODE_MAX       (Z502_SHUTTER_SD_BASE + Z502_SHUTTER_SD_MAX_SLOTS - 1u) /* 17 */
-#define Z502_SHUTTER_MODE_DEFAULT   Z502_SHUTTER_MODE_LEICA
+#define Z502_SHUTTER_MODE_MAX       (Z502_SHUTTER_SD_BASE + Z502_SHUTTER_SD_MAX_SLOTS - 1u) /* 16 */
+#define Z502_SHUTTER_MODE_DEFAULT   Z502_SHUTTER_MODE_STOCK
 
-/* User-configurable shutter volume (1..5; default 5 = max gain for small body speaker) */
+/* User-configurable electronic shutter volume (1..3; default 2) */
 #define Z502_SHUTTER_VOL_MIN        1u
-#define Z502_SHUTTER_VOL_MAX        5u
-#define Z502_SHUTTER_DEFAULT_VOL    5u
+#define Z502_SHUTTER_VOL_MAX        3u
+#define Z502_SHUTTER_DEFAULT_VOL    2u
 
-#define Z502_SHUTTER_PRESET_BYTES   7712u   /* built-in 48 kHz 16-bit stereo PCM size */
+#define Z502_SHUTTER_PRESET_BYTES   7712u   /* short built-in 48 kHz 16-bit stereo PCM size */
+#define Z502_SHUTTER_PRESET_MAX_BYTES 14400u /* Z8 A full clip, 192-byte DMA aligned */
 #define Z502_SHUTTER_PCM_BUF_BYTES  196608u /* 192 KiB (1024 * 192 B = 1.024 s @ 48 kHz stereo) */
 #define Z502_SHUTTER_IO_BUF_BYTES   8192u   /* 8 KiB 64B-aligned DMA read buffer */
 #define Z502_SHUTTER_SD_MIN_BYTES   64u
@@ -35,6 +35,9 @@
 
 /* 10 Hz CaptureService periodic tick -> verify every 5 ticks (0.5 s) */
 #define Z502_SHUTTER_VERIFY_DIV     5u
+
+/* Keep shutter controls forced briefly so async SOUND_PLAY_API can start */
+#define Z502_SHUTTER_PREVIEW_HOLD_TICKS 5u
 
 /* Hotkey cycle: hold AE-L/AF-L (SW0 bit13) + REC (SW1 bit13) without half-press (SW0 bit31) */
 #define Z502_KEY_SW0_AEL_MASK       0x00002000u
@@ -54,6 +57,8 @@
 #define Z502_SHUTTER_KS_VOL_SHIFT   20u
 #define Z502_SHUTTER_KS_VOL_MASK    0xFu
 #define Z502_SHUTTER_KS_PREVIEW_BIT (1u << 24u)
+#define Z502_SHUTTER_KS_AVOL_SHIFT  25u /* last PCM scale volume actually applied */
+#define Z502_SHUTTER_KS_AVOL_MASK   0x7u
 
 /* Error codes (recorded in anchor->error and gate->aux0[31:24]) */
 #define Z502_SHUTTER_ERR_NONE       0u
@@ -137,7 +142,8 @@ typedef struct z502_shutter_ram {
     z502_shutter_ext_t        ext;                                 /* +0x0000..+0x003F (64 B) */
     z502_shutter_slot_desc_t  orig_slots[FW_SND_SLOT_COUNT];       /* +0x0040..+0x00BF (128 B) */
     z502_shutter_saved_ctrl_t saved_ctrl;                          /* +0x00C0..+0x00CF (16 B) */
-    unsigned char             pad_ctrl[48];                        /* +0x00D0..+0x00FF */
+    unsigned int              preview_hold_ticks;                  /* +0x00D0: remaining preview control override ticks */
+    unsigned char             pad_ctrl[44];                        /* +0x00D4..+0x00FF */
     z502_shutter_sd_cat_t     cat;                                 /* +0x0100..+0x06FF (1536 B) */
     unsigned char             io_buf[Z502_SHUTTER_IO_BUF_BYTES];   /* +0x0700..+0x26FF (8 KiB, 64B aligned) */
     unsigned char             custom_pcm[Z502_SHUTTER_PCM_BUF_BYTES]; /* +0x2700..+0x326FF (192 KiB, 64B aligned) */
@@ -176,7 +182,7 @@ const char  *z502_shutter_sound_sd2_option_label(unsigned int idx);
 const char  *z502_shutter_sound_sd2_short(unsigned int idx);
 void         z502_shutter_sound_sd2_pick(unsigned int idx);
 
-/* Independent volume row: "Shutter Volume" (Level 1..5, persisted in 0x0F0B) */
+/* Independent volume row: "Electronic shutter volume" (Level 1..3, persisted in 0x0F0B) */
 unsigned int z502_shutter_sound_vol_get(void);
 void         z502_shutter_sound_vol_pick(unsigned int idx);
 

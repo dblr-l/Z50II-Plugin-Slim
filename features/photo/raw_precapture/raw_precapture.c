@@ -73,10 +73,10 @@ static void raw_precap_init_if_needed(void) {
     }
     uint32_t cfg = z502_persist_get_field(
         Z502_PERSIST_PRECAP_CFG_SHIFT, Z502_PERSIST_PRECAP_CFG_MASK, 0u);
-    uint32_t en = 1u; /* default ON until user explicitly toggles OFF */
+    uint32_t en = 0u; /* default OFF until user explicitly toggles ON */
     if (cfg != 0u) {
         en = z502_persist_get_field(
-            Z502_PERSIST_PRECAP_RAW_SHIFT, Z502_PERSIST_PRECAP_RAW_MASK, 1u) ? 1u : 0u;
+            Z502_PERSIST_PRECAP_RAW_SHIFT, Z502_PERSIST_PRECAP_RAW_MASK, 0u) ? 1u : 0u;
     }
     uint32_t bmode = z502_persist_get_field_w2(
         Z502_PERSIST_W2_PRECAP_BURST_SHIFT, Z502_PERSIST_W2_PRECAP_BURST_MASK, Z502_PRECAP_BURST_STOCK);

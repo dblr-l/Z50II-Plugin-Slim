@@ -57,13 +57,16 @@ class FW_DATA:
 
     RAW_PRECAP_STATE_VA = 0x0A0340BFD8  # 24B z502_raw_precap_state_t in spare slot 0xC3 (0x0A0340BFD8..0x0A0340BFEF <= 0x0A0340BFF3)
     RAW_PRECAP_STATE_SIZE = 24
-    HSFC_MODE_VA = 0x0A03CE7A48         # u32 HSFC+ release mode (6=C15, 3=C30; hardware-verified in z502-precapture-c103)
+    HSFC_MODE_VA = 0x0A03CE7A48         # u32 HSFC+ release mode (6=C15, 3=C30; 5=C60/4=C120 firmware leftovers)
+    DRIVE_CATEGORY_VA = 0x0A03CE79FC    # u32 release-mode category (0=single, 1=continuous incl. C15/C30, 4=self-timer)
+    DRIVE_CATEGORY_CONTINUOUS = 1       # FW_DRIVE_CATEGORY_VA value for continuous release modes
 
     # ---- Smooth Battery Percentage HUD (v18, hardware-verified on Z50II C1.03) ----
     BATT_MV_VA = 0x0A03CAF3EC           # u32 live battery voltage in millivolts
     LV_INFO_BASE_VA = 0x0A03413BB8      # Live View shooting info (+0x58/+0x318 focal 0.1mm, +0x320 dist mm, +0x3C1 inf)
     HUD_BG_THEME_VA = 0x0A034145D9      # u8 display mode/theme (0=LCD, 1=EVF, 2=light info bg)
     HUD_WARM_MODE_VA = 0x0A03413D3B     # u8 warm/night HUD mode (1 = warm -> color 0x35)
+    HUD_VIEW_TABLE_VA = 0x429AE658      # u64 HUD view entries; entry+8 -> item array (stride 0x50)
     BATT_STATE_TEXT_SLOT = 0x12A        # TEXT_INIT slot 298 (51 B buf in STYLE_WORDS[298]+8; zero overlap with 0xC0..0xC3)
     BATT_HUD_TEXT_SLOT = 0x12B          # TEXT_INIT slot 299 (bound by SLOT_ADDRS for HUD text draw)
     FWVER_BADGE_TEXT_SLOT = 294         # TEXT_INIT slot 294 (0x2EB [CF] badge; strictly above MENU_SLOT_MAX=293)
@@ -91,12 +94,17 @@ class FW_DATA:
     PROP_SHUTTER_EN_VA = 0x0A03E7CD88       # setting 0x220A
     PROP_SHUTTER_TYPE_VA = 0x0A03E70D28     # setting 0x02001BBA
     PROP_SILENT_VA = 0x0A03E70D08           # setting 0x06001BB2
+    PROP_D6_SHUTTER_VA = 0x0A03E6B368       # setting 0x06001526 d6 shutter type (0=Auto,1=Mech,2=EFCS)
+    PROP_ES_MODE_VA = 0x0A03E6506C          # setting 0x0600058B electronic shutter mode (2=electronic)
+    PROP_DRIVE_GROUP_VA = 0x0A03E64E48      # setting 0x06000502 live release-mode group (3=C15/C30)
+    DRIVE_GROUP_C15C30 = 3                  # 0x06000502 value for C15/C30 electronic burst
     PROP_SOUND_FLAGS_VA = 0x0A03E7D18C      # setting 0x2505
     PROP_0X06001B63_VA = 0x0A03E70780
 
     PERSIST_WORD1_CANDIDATE_VA = 0x0A03E6A1C4  # item 0x0F0B (1 B in u32 cell)
     PERSIST_WORD2_CANDIDATE_VA = 0x0A03E6A218  # item 0x0F20 (1 B in u32 cell)
     PERSIST_WORD3_CANDIDATE_VA = 0x0A03E6A248  # item 0x0F2C (1 B in u32 cell in 0x43eb5a60)
+    PERSIST_WORD4_CANDIDATE_VA = 0x0A03E6A3D4  # item 0x0F4B (1 B in u32 cell in 0x43eb5d40)
 
     # ---- EXPEED 7 IPU subject-detection model pool (PCNNP), byte-verified C1.03 ----
     AI_MODELS_STATE_VA = 0x0A0340BFF0   # u32 sync word in last 4 B of slot 0xC3 (inside BOOT_CLEAR range)
@@ -417,7 +425,6 @@ class FW_HOOKS:
         (0x40F62C40, 0x40F672CC),
         (0x40F64DB8, 0x40F672CC),
     )
-
     # Smooth Battery Percentage HUD (v18: views 0x15..0x18 photo/video LCD/EVF)
     BATT_HUD_BL_SITES = (
         (0x404241B0, 0x4041F6C4),

@@ -6,14 +6,14 @@ Verifies:
   1. z502_fwver_entry (0x2EB): normal mode renders [CF] + tag on 0x0CFD / 0x105A;
      SD firmware-update confirmation mode (flag 0x111 != 0) leaves screen untouched.
   2. Camera Sounds (0x2D3) entry & refresh: unhides custom row 0x4B00, binds label slot 280
-     ("Shutter Sound") & value slot 281 ("Leica M") on widget 0x4AB0, enables row, and applies
+     ("Shutter Sound") & value slot 281 ("Normal") on widget 0x4AB0, enables row, and applies
      Latin font record at 0x0A0340BF98 (style index 0x8D8 in FW_STYLE_WORDS_VA).
   3. Leaf sub-page (0x2D5) dynamic directory scan + real filenames + OK pick:
      - Scans A:\CUSTOM_SOUND (ignores ._M11.wav & folders), discovers 2 WAVs ("Hasselblad", "M11")
-     - Dynamically sets 0x2D5 row count = 6 (4 built-in + 2 SD WAVs)
+       - Dynamically sets 0x2D5 row count = 5 (3 built-in + 2 SD WAVs)
      - Shows real filenames in slots 275 ("Hasselblad") & 276 ("M11")
-     - Picking row 5 ("M11") loads WAV with 192B DMA alignment, updates right-column value to "M11",
-       persists mode 5 in 0x0F0B (preserving low byte), and next 10 Hz tick redirects all 8 audio slots!
+     - Picking row 4 ("M11") loads WAV with 192B DMA alignment, updates right-column value to "M11",
+       persists mode 4 in 0x0F0B (preserving low byte), and next 10 Hz tick redirects all 8 audio slots!
   4. Warm-resume boot_clear wipes all 204 B (slots 0xC0..0xC3: gate + shutter + menu font/state).
 """
 from __future__ import annotations
@@ -125,6 +125,8 @@ def run_tests() -> None:
         FW_DATA.PROP_SHUTTER_EN_VA & ~0xFFF,
         FW_DATA.PROP_SHUTTER_TYPE_VA & ~0xFFF,
         FW_DATA.PROP_SILENT_VA & ~0xFFF,
+        FW_DATA.HSFC_MODE_VA & ~0xFFF,
+        FW_DATA.PROP_DRIVE_GROUP_VA & ~0xFFF,
         FW_DATA.PERSIST_WORD1_CANDIDATE_VA & ~0xFFF,
         FW_DATA.KEYS_STATE_VA & ~0xFFF,
     }
@@ -133,6 +135,8 @@ def run_tests() -> None:
 
     uc.mem_write(FW_DATA.FONT_CACHE_VA + 4 * 16, struct.pack("<QQ", 0xAABBCCDD00112233, 0x0102030405060708))
     uc.mem_write(FW_DATA.PERSIST_WORD1_CANDIDATE_VA, struct.pack("<I", 0x00000005))
+    uc.mem_write(FW_DATA.HSFC_MODE_VA, struct.pack("<I", 6))  # C15 so menu preview/tick may enable electronic click
+    uc.mem_write(FW_DATA.PROP_DRIVE_GROUP_VA, struct.pack("<I", 0))
 
     stub_addrs = [
         FW_FUNCS.HEAP_ALLOC,
@@ -394,10 +398,10 @@ def run_tests() -> None:
     assert (3, 0) in state["hidden_rows"]   # Shutter Sound visible
     assert (4, 1) in state["hidden_rows"]   # SD Sounds 6-14 auto-hidden when <= 5 WAVs!
     assert (5, 0) in state["hidden_rows"]   # Shutter Volume visible
-    assert state["text_slots"][250] == ("Shutter Sound", FW_DATA.TEXT_STYLE_LABEL)
-    assert state["text_slots"][251] == ("Leica M", FW_DATA.TEXT_STYLE_VALUE)
-    assert state["text_slots"][254] == ("Shutter Volume", FW_DATA.TEXT_STYLE_LABEL)
-    assert state["text_slots"][255] == ("5", FW_DATA.TEXT_STYLE_VALUE)
+    assert state["text_slots"][250] == ("Electronic shutter sound", FW_DATA.TEXT_STYLE_LABEL)
+    assert state["text_slots"][251] == ("Normal", FW_DATA.TEXT_STYLE_VALUE)
+    assert state["text_slots"][254] == ("Electronic shutter volume", FW_DATA.TEXT_STYLE_LABEL)
+    assert state["text_slots"][255] == ("2", FW_DATA.TEXT_STYLE_VALUE)
     actual_font_idx = struct.unpack_from("<I", uc.mem_read(FW_DATA.STYLE_WORDS_VA + 250 * 24 + 16, 4))[0]
     assert actual_font_idx == 0x8D8
     assert call(syms["z502_menu_cam_sounds_refresh"], WIN_VA) == 0x9ABC
@@ -420,20 +424,19 @@ def run_tests() -> None:
         "<7Q", uc.mem_read(FW_DATA.SUB_SETUP_PAGE_VA, 56)
     )
     assert hdr == FW_DATA.SUB_HDR_CLEAN_LIST
-    assert (vp20 & 0xFFFF) == 6, f"expected dynamic count=6 (4 builtin + 2 WAVs), got {vp20 & 0xFFFF}"
-    assert state["text_slots"][241][0] == "Stock (Nikon)"
-    assert state["text_slots"][242][0] == "Leica M"
-    assert state["text_slots"][243][0] == "Classic DSLR"
-    assert state["text_slots"][244][0] == "Film SLR"
-    assert state["text_slots"][245][0] == "Hasselblad"
-    assert state["text_slots"][246][0] == "M11"
+    assert (vp20 & 0xFFFF) == 5, f"expected dynamic count=5 (3 builtin + 2 WAVs), got {vp20 & 0xFFFF}"
+    assert state["text_slots"][241][0] == "Normal"
+    assert state["text_slots"][242][0] == "Z8 shutter A"
+    assert state["text_slots"][243][0] == "Leica"
+    assert state["text_slots"][244][0] == "Hasselblad"
+    assert state["text_slots"][245][0] == "M11"
 
     uc.mem_write(SUB_WIN_VA + 0x50, struct.pack("<Q", FW_DATA.SUB_SETUP_PAGE_VA))
     call(syms["z502_menu_sub_setup_entry"], SUB_WIN_VA)
-    assert state["text_slots"][240] == ("Shutter Sound", FW_DATA.TEXT_STYLE_TITLE)
+    assert state["text_slots"][240] == ("Electronic shutter sound", FW_DATA.TEXT_STYLE_TITLE)
 
-    # Pick row 5 ("M11") via OK event handler -> loads M11.wav, updates right-column value to "M11"!
-    sub_ev_tbl_va = struct.unpack_from("<Q", uc.mem_read(evs_p + 5 * 8, 8))[0]
+    # Pick row 4 ("M11") via OK event handler -> loads M11.wav, updates right-column value to "M11"!
+    sub_ev_tbl_va = struct.unpack_from("<Q", uc.mem_read(evs_p + 4 * 8, 8))[0]
     pick_fn_va = None
     for j in range(30):
         e, h, g, f = struct.unpack_from("<4Q", uc.mem_read(sub_ev_tbl_va + j * 32, 32))
@@ -442,7 +445,7 @@ def run_tests() -> None:
             pick_fn_va = h
             break
     assert pick_fn_va == syms["z502_menu_pick_custom"]
-    uc.mem_write(SUB_WIN_VA + 0x32, struct.pack("<H", 5))  # row 5 = M11
+    uc.mem_write(SUB_WIN_VA + 0x32, struct.pack("<H", 4))  # row 4 = M11
     uc.mem_write(SUB_WIN_VA + 0x58, struct.pack("<H", 0))
     uc.mem_write(NAV_VA, struct.pack("<Q", SUB_WIN_VA))
     call(pick_fn_va, NAV_VA)
@@ -455,7 +458,7 @@ def run_tests() -> None:
     # Next 10 Hz periodic tick redirects all 8 dynamic slots to M11 (2112 B) & plays 1 preview!
     call(periodic_wrapper, 100)
     aux0, _ = struct.unpack("<II", uc.mem_read(FW_DATA.GATE_STATE_VA + 40, 8))
-    assert (aux0 & 0xFF) == (5 | (5 << 4)), hex(aux0)
+    assert (aux0 & 0xFF) == (4 | (4 << 4)), hex(aux0)
     slots = [struct.unpack_from("<QI", uc.mem_read(FW_DATA.SND_SLOT_BASE_VA, 128), i * 16) for i in range(8)]
     assert all(l == 2112 and (l % 192) == 0 for _, l in slots), slots
     assert state["previews"] == [(6, 0)], f"expected 1 live preview call (6, NULL): {state['previews']}"
@@ -475,7 +478,7 @@ def run_tests() -> None:
     call(syms["z502_menu_pick_custom"], NAV_VA)
     assert state["text_slots"][255] == ("2", FW_DATA.TEXT_STYLE_VALUE)
     call(periodic_wrapper, 100)
-    assert struct.unpack("<I", uc.mem_read(FW_DATA.SND_SHUTTER_VOL_VA, 4))[0] == 2
+    assert struct.unpack("<I", uc.mem_read(FW_DATA.SND_SHUTTER_VOL_VA, 4))[0] == 3
     assert len(state["previews"]) == 2 and state["previews"][1] == (6, 0)
     print("PASS 3: sub-page 0x2D5 dynamic scan + pick M11 + Volume Level 2 + 2 live previews verified")
 
@@ -484,12 +487,12 @@ def run_tests() -> None:
     state["utf8_slots"].clear()
     state["text_modes"].clear()
     assert call(syms["z502_menu_cam_sounds_entry"], WIN_VA) == 0x5678
-    assert state["utf8_slots"][250] == ("自定义快门声", FW_DATA.TEXT_STYLE_LABEL)
+    assert state["utf8_slots"][250] == ("电子快门声音", FW_DATA.TEXT_STYLE_LABEL)
     assert state["utf8_slots"][251] == ("M11", FW_DATA.TEXT_STYLE_VALUE)
-    assert state["utf8_slots"][252] == ("SD 快门声 6-14", FW_DATA.TEXT_STYLE_LABEL)
+    assert state["utf8_slots"][252] == ("更多存储卡声音", FW_DATA.TEXT_STYLE_LABEL)
     assert state["utf8_slots"][253] == ("更多", FW_DATA.TEXT_STYLE_VALUE)
-    assert state["utf8_slots"][254] == ("快门声量", FW_DATA.TEXT_STYLE_LABEL)
-    assert state["utf8_slots"][255] == ("2级", FW_DATA.TEXT_STYLE_VALUE)
+    assert state["utf8_slots"][254] == ("电子快门音量", FW_DATA.TEXT_STYLE_LABEL)
+    assert state["utf8_slots"][255] == ("2", FW_DATA.TEXT_STYLE_VALUE)
     # Verify CJK font metrics patched into FW_MENU_FONT_REC_VA (face=2, size=38, horiz=98)
     font_lo = struct.unpack("<Q", uc.mem_read(FW_DATA.MENU_FONT_REC_VA, 8))[0]
     assert (font_lo & 0xFF) == 2 and ((font_lo >> 8) & 0xFF) == 38 and ((font_lo >> 16) & 0xFF) == 98
@@ -499,17 +502,16 @@ def run_tests() -> None:
     # Open Shutter Sound sub-page in ZH mode -> title & options in UTF-8 + mode=4
     uc.mem_write(NAV_VA, struct.pack("<Q", WIN_VA))
     call(open_fn_va, NAV_VA)
-    assert state["utf8_slots"][241][0] == "默认 (Nikon)"
-    assert state["utf8_slots"][242][0] == "Leica M"
-    assert state["utf8_slots"][243][0] == "标准单反"
-    assert state["utf8_slots"][244][0] == "传统单反"
-    assert state["utf8_slots"][245][0] == "Hasselblad"
-    assert state["utf8_slots"][246][0] == "M11"
+    assert state["utf8_slots"][241][0] == "标准"
+    assert state["utf8_slots"][242][0] == "Z8 快门 A"
+    assert state["utf8_slots"][243][0] == "Leica"
+    assert state["utf8_slots"][244][0] == "Hasselblad"
+    assert state["utf8_slots"][245][0] == "M11"
     call(syms["z502_menu_sub_setup_entry"], SUB_WIN_VA)
-    assert state["utf8_slots"][240] == ("自定义快门声", FW_DATA.TEXT_STYLE_TITLE)
+    assert state["utf8_slots"][240] == ("电子快门声音", FW_DATA.TEXT_STYLE_TITLE)
     assert state["text_modes"][widget_ptr(FW_DATA.MENU_TITLE_WIDGET)] == (4, 240)
     opt_base = int(manifest["menu_items"][0]["opt_item_base"], 16)
-    for i in range(6):
+    for i in range(5):
         assert state["text_modes"][widget_ptr(opt_base + i)] == (4, 241 + i)
     # 4b. Hot-switch back ZH_CN -> EN without reboot: [w+0x0c] MUST restore from 4 to 3 (ASCII)
     state["lang"] = FW_DATA.LANG_EN_INDEX
