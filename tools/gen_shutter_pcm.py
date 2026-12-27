@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """Generate built-in 48 kHz 16-bit stereo PCM shutter sound presets for Z50II C1.03.
 
-Preset 1 is the Nikon Z8 electronic shutter A sample (full length, 192-byte aligned).
-Preset 2 is the synthesized Leica M clip, 7,712 bytes (1,928 stereo frames, ~40.17 ms).
+The Nikon Z8 electronic shutter A preset uses the verified 40 ms rebuilt clip
+(1,920 stereo frames, 7,680 B PCM). The synthesized Leica M clip is 7,712 bytes
+(1,928 stereo frames, ~40.17 ms). Both stay 192-byte DMA aligned, and the Leica
+preset loudness is matched to the Z8 A preset with soft limiting so both stay
+balanced at the shared electronic shutter volume setting.
 
 Can also ingest custom user WAV files via --z8a/--leica.
 """
@@ -24,7 +27,13 @@ CHANNELS = 2
 FRAMES = 1_928
 PCM_BYTES = FRAMES * CHANNELS * 2  # 7,712 B
 DMA_ALIGN = 192
-DEFAULT_Z8A_WAV = Path(r"D:\0_prj\prj_Z502Firmware\Z8_sounds\Z8_shutter_A.wav")
+DEFAULT_Z8A_WAV = Path(r"D:\0_prj\prj_Z502Firmware\Z8_sounds\Z8_shutter_40ms_rebuild_gaps.wav")
+Z8A_MAX_MS = 40
+Z8A_MAX_FRAMES = SAMPLE_RATE * Z8A_MAX_MS // 1000
+Z8A_FADE_MS = 2.0
+LOUDNESS_BLOCK_MS = 10.0
+LEICA_LIMIT_THRESHOLD = 0.5
+LEICA_LIMIT_CEILING = 0.985
 
 
 def _clamp16(v: float) -> int:
@@ -179,6 +188,83 @@ def load_wav_as_pcm(path: Path, *, keep_full: bool = False) -> bytes:
     return bytes(out)
 
 
+def trim_pcm16le(pcm: bytes, max_frames: int, fade_ms: float) -> bytes:
+    """Cap stereo PCM16LE to max_frames and fade the tail to avoid a cutoff pop."""
+    max_bytes = max_frames * CHANNELS * 2
+    if len(pcm) <= max_bytes:
+        return pcm
+    buf = bytearray(pcm[:max_bytes])
+    fade_frames = min(int(round(SAMPLE_RATE * fade_ms / 1000.0)), max_frames)
+    if fade_frames > 1:
+        for i in range(fade_frames):
+            frame = max_frames - fade_frames + i
+            gain = (fade_frames - 1 - i) / (fade_frames - 1)
+            for ch in range(CHANNELS):
+                off = frame * CHANNELS * 2 + ch * 2
+                val = struct.unpack_from("<h", buf, off)[0]
+                struct.pack_into("<h", buf, off, _clamp16(val * gain))
+    return bytes(buf)
+
+
+def _pcm_loudness(pcm: bytes) -> tuple[float, float]:
+    """Return whole-clip RMS dBFS and loudest 10 ms window RMS dBFS for stereo PCM16LE."""
+    frames = len(pcm) // 4
+    mono = [struct.unpack_from("<h", pcm, i * 4)[0] / 32768.0 for i in range(frames)]
+    if not mono:
+        return -120.0, -120.0
+    rms = math.sqrt(sum(x * x for x in mono) / len(mono))
+    block = max(1, int(round(SAMPLE_RATE * LOUDNESS_BLOCK_MS / 1000.0)))
+    peak_block = 0.0
+    for start in range(0, len(mono), block):
+        seg = mono[start:start + block]
+        if not seg:
+            break
+        seg_rms = math.sqrt(sum(x * x for x in seg) / len(seg))
+        if seg_rms > peak_block:
+            peak_block = seg_rms
+    return 20.0 * math.log10(max(rms, 1e-6)), 20.0 * math.log10(max(peak_block, 1e-6))
+
+
+def _soft_limit_pcm(pcm: bytes, gain_db: float, threshold: float, ceiling: float) -> bytes:
+    """Apply linear gain then a smooth tanh soft limiter so peaks stay below ceiling."""
+    gain = 10.0 ** (gain_db / 20.0)
+    out = bytearray(len(pcm))
+    for off in range(0, len(pcm), 4):
+        for ch in range(CHANNELS):
+            raw = struct.unpack_from("<h", pcm, off + ch * 2)[0] / 32768.0
+            val = raw * gain
+            mag = abs(val)
+            if mag > threshold:
+                span = ceiling - threshold
+                val = math.copysign(threshold + span * math.tanh((mag - threshold) / span), val)
+            struct.pack_into("<h", out, off + ch * 2, _clamp16(val * 32767.0))
+    return bytes(out)
+
+
+def match_pcm_loudness(pcm: bytes, reference: bytes) -> bytes:
+    """Soft-limit a preset so the mean of RMS and 10 ms peak loudness matches the reference."""
+    ref_rms, ref_peak = _pcm_loudness(reference)
+    target = 0.5 * (ref_rms + ref_peak)
+    lo, hi = 0.0, 12.0
+    best = pcm
+    for _ in range(32):
+        mid = 0.5 * (lo + hi)
+        candidate = _soft_limit_pcm(pcm, mid, LEICA_LIMIT_THRESHOLD, LEICA_LIMIT_CEILING)
+        rms, peak = _pcm_loudness(candidate)
+        score = 0.5 * (rms + peak)
+        best = candidate
+        if score < target:
+            lo = mid
+        else:
+            hi = mid
+    out_rms, out_peak = _pcm_loudness(best)
+    print(
+        f"  loudness match: Leica RMS {out_rms:.2f} dBFS, 10 ms peak {out_peak:.2f} dBFS; "
+        f"Z8 A RMS {ref_rms:.2f} dBFS, 10 ms peak {ref_peak:.2f} dBFS"
+    )
+    return best
+
+
 def emit_header(presets: list[tuple[str, str, bytes]], out_path: Path) -> None:
     max_bytes = max(len(blob) for _m, _s, blob in presets)
     lines = [
@@ -234,8 +320,8 @@ def main() -> int:
     args = ap.parse_args()
     if not args.z8a.is_file():
         raise SystemExit(f"Z8 shutter A WAV not found: {args.z8a}")
-    p1 = load_wav_as_pcm(args.z8a, keep_full=True)
-    p2 = load_wav_as_pcm(args.leica) if args.leica else synth_leica_m()
+    p1 = trim_pcm16le(load_wav_as_pcm(args.z8a, keep_full=True), Z8A_MAX_FRAMES, Z8A_FADE_MS)
+    p2 = load_wav_as_pcm(args.leica) if args.leica else match_pcm_loudness(synth_leica_m(), p1)
     emit_header([
         ("Z8A", "k_z502_shutter_pcm_z8a", p1),
         ("LEICA", "k_z502_shutter_pcm_leica", p2),

@@ -6,15 +6,15 @@
 ## Artifact
 
 - **File**: `Z50II-C103-slim.zplugin`
-- **Size**: `98,025 B`
-- **SHA-256**: `55bbc2a5dd84e6a45bb7693a7da48e369bc857ca02c3866d7e796ffbb391acfd`
-- **Replay result SHA-256**: `d6de8449ce1af12f4f353ad9e75bc2d16904fc64c164c2ec0adf26c53c7667e6`
-- **Payload**: `91,704 / 261,888 B` pure read-only, `19` hooks, `9` native bilingual menus
+- **Size**: `91,305 B`
+- **SHA-256**: `2de041e63bb71534961b60db522fa6ed8894eba7c8d0d566082f857b31539b7f`
+- **Replay result SHA-256**: `096d596f74f8714e0bee4c8d7ec6bb8dc6447cf8276ae49c363cbe4a4ef7457e`
+- **Payload**: `84,984 / 261,888 B` pure read-only, `19` hooks, `9` native bilingual menus
 
 ## Included Features
 
 - `gate` + `fwver`: native menu gate, firmware page status badge and shutter count
-- `shutter_sound`: custom electronic shutter sounds, SD WAV scanning and shutter volume
+- `shutter_sound`: custom electronic shutter sounds with trimmed, loudness-matched built-in presets, SD WAV scanning and shutter volume
 - `force_es`: forced electronic shutter
 - `high_speed_raw`: `(C15/C30)RAW Saving` and pre-release duration extension
 - `battery_pct`: battery percentage / bars HUD
@@ -24,9 +24,9 @@ The experimental C60/C120 high-speed burst path was abandoned and is not include
 
 ## Verification
 
-- Offline build, replay and release audit passed; reproduced package hash matches the artifact above.
-- Flashed over COM10 via `revert -> check -> install -> status`, with the camera reporting the same forward SHA-256.
-- User confirmed after power-off/restart on Z50II C1.03 on 2026-12-27 that menu display and all included functions work normally.
+- All 22 offline simulation tests passed, including the new shutter PCM generator and loudness checks; release audit passed with a byte-identical rebuilt package.
+- Flashed over COM10 from a clean stock state via `check -> install -> status`; camera reported `archive=present`, `durable_phase=ACTIVE`, and the same forward SHA-256.
+- User confirmed after power-off/restart on Z50II C1.03 on 2026-12-27 that menu display, trimmed built-in shutter sounds, loudness matching, electronic shutter volume levels, forced electronic shutter, and the rest of the slim suite work normally.
 
 ## Flashing Reminder
 

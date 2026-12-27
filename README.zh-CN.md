@@ -34,7 +34,7 @@
 `releases/` 下各版本的 `.zplugin` 均为纯差分 SAPLUGIN v6 包，**包含 0 字节未修改的原厂尼康固件与 0 字节第三方模型权重**，全部由本仓库 `AGPL-3.0-or-later` 洁净室源码编译生成：
 
 - **[`releases/z50ii-c103-slim/`](releases/z50ii-c103-slim/RELEASE-README.md)（本 Fork 最新 — Z50II 插件精简版，真机验证通过的七合一精简套件）**：
-  - `Z50II-C103-slim.zplugin`（`98,025 B`，SHA-256 `55bbc2a5dd84e6a45bb7693a7da48e369bc857ca02c3866d7e796ffbb391acfd`）：包含自定义电子快门声、强制电子快门、C15/C30 RAW 存储与预拍时长扩展、电池电量 HUD、SD 卡动态 AI 模型选择、菜单门控以及固件版本徽标/快门次数。2026-12-27 已通过 Z50II C1.03 断电重启后的真机验收。
+  - `Z50II-C103-slim.zplugin`（`91,305 B`，SHA-256 `2de041e63bb71534961b60db522fa6ed8894eba7c8d0d566082f857b31539b7f`）：包含自定义电子快门声（内置音色已裁剪并与 Leica 响度匹配）、强制电子快门、C15/C30 RAW 存储与预拍时长扩展、电池电量 HUD、SD 卡动态 AI 模型选择、菜单门控以及固件版本徽标/快门次数。2026-12-27 已通过 Z50II C1.03 断电重启后的真机验收。
 - **[`releases/v1.12.2-c103/`](releases/v1.12.2-c103/RELEASE-README.md)（上游最新版 — 全库深度审查加固版，九合一全绿 16/16 测试）**：
   - `Z50II-C103-combo.zplugin`（`128,596 B`）：修正 Wave521C 硬件裁剪偏移（`pop+0xD0..0xDC`，H.265 & H.264 真正无失真裁切不压扁）、彻底消除 `0x2EB` 固件版本页与 `ai_other` 的文字槽冲突（改用独立保留槽 `294/295` + 编译期防撞检查）、陀螺仪 `.MOV` 直嵌升级 `DCACHE_CIVAC` + 64 位流式盒解析（长视频与 EOF-`moov` 全兼容）、视频黑条遮罩限定视频模式不遮拍照、持久化升级 `ldaxr/stlxr` 原子写及中英热切换修复。
 - **[`releases/v1.12.1-c103/`](releases/v1.12.1-c103/RELEASE-README.md)**：精简九合一（移除实验性 `photo_crop`，`Z50II-C103-combo.zplugin` `127,030 B`）。

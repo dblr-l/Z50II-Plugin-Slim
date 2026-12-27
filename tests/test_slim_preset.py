@@ -66,8 +66,8 @@ EXPECTED_MENUS = [
 ]
 WEAK_SYMS = {"z502_lens_hud_refresh", "z502_frame_guides_draw"}
 PCM_OFFSET = 0x2700
-PCM_BYTES = 14400
-CRC_Z8A = 0xF4544546
+PCM_BYTES = 7680
+CRC_Z8A = 0x2F71A739
 HIGH_SPEED_RAW_BITS = (0x1 << 11) | (0x1 << 12)
 
 

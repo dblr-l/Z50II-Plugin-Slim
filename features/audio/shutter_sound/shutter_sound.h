@@ -27,7 +27,7 @@
 #define Z502_SHUTTER_DEFAULT_VOL    2u
 
 #define Z502_SHUTTER_PRESET_BYTES   7712u   /* short built-in 48 kHz 16-bit stereo PCM size */
-#define Z502_SHUTTER_PRESET_MAX_BYTES 14400u /* Z8 A full clip, 192-byte DMA aligned */
+#define Z502_SHUTTER_PRESET_MAX_BYTES 7712u /* largest built-in preset, 192-byte DMA aligned */
 #define Z502_SHUTTER_PCM_BUF_BYTES  196608u /* 192 KiB (1024 * 192 B = 1.024 s @ 48 kHz stereo) */
 #define Z502_SHUTTER_IO_BUF_BYTES   8192u   /* 8 KiB 64B-aligned DMA read buffer */
 #define Z502_SHUTTER_SD_MIN_BYTES   64u

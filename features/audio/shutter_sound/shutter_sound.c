@@ -18,8 +18,8 @@
 
 _Static_assert(Z502_SHUTTER_PCM_BYTES == Z502_SHUTTER_PRESET_BYTES,
                "Preset PCM size mismatch");
-_Static_assert(Z502_SHUTTER_BYTES_Z8A == Z502_SHUTTER_PRESET_MAX_BYTES,
-               "Z8 A preset size mismatch");
+_Static_assert(Z502_SHUTTER_BYTES_Z8A <= Z502_SHUTTER_PRESET_MAX_BYTES,
+               "Z8 A preset exceeds max size");
 
 typedef unsigned long (*z502_heap_alloc_fn)(unsigned int bytes, unsigned int pool);
 typedef int (*z502_file_open_fn)(const char *path, unsigned int flags, unsigned int mode);
